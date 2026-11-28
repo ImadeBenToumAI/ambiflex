@@ -2,6 +2,17 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.36.0
+
+- **The five rules, applied and shown.** A **Rules** button on the page opens a panel that checks the project against the five rules of working with today's Claude Code. Each rule shows ✓, ✗ or – with what was found:
+  - **Steering:** medium effort, and no shouting lines in CLAUDE.md and skills.
+  - **Approving:** auto mode as the default.
+  - **Disapproving:** a deny list that blocks `.env` files, and the reversibility test.
+  - **Verifying:** a definition of done per step, a separate reviewer, and review by risk.
+  - **Starting sessions:** one master session handing out subagents, and an advisor.
+- **One click to fix.** "Ask Claude to fix" sends a prompt that shows every change before making it.
+- **Risk per step.** `tree_upsert risk: agent | one | two` says who signs the work off. The node sheet shows it, and a finished step with risk one or two waits for a person.
+
 ## 0.35.0
 
 - **Skills per node.** When Claude presents the plan, it names the skills each node will use and why (`tree_upsert skills [{name, why}]`).

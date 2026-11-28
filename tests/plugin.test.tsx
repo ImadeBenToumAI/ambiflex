@@ -884,6 +884,18 @@ test('a node lists the skills the plan picked, and each real use lands on the no
   expect(sk.find((x: { name: string }) => x.name === 'code-review')).toMatchObject({ planned: false, why: 'catch bugs before the PR', uses: [{ args: 'high' }] })
 })
 
+test('the page gets the five rules and each step\'s risk; a risky step done waits for a person', async ($, on) => {
+  mock.clock(on)
+  const disk = new Map<string, string>()
+  bottoms(on, [], disk)
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_set_goal', goal: 'Ship' } as never)
+  const r = String(((await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', title: 'Pricing page', lens: 'step', risk: 'two', status: 'done', verification: 'screenshot matches' } as never)) as { result?: unknown }).result)
+  expect(r).toContain('two people must sign it off')
+  const doc = JSON.parse([...disk.entries()].find(([k]) => k.endsWith('.ambiflex/docs/tree.json'))![1])
+  expect(doc.rules.map((x: { id: string }) => x.id)).toContain('deny-env')
+  expect(doc.nodes.find((n: { id: string }) => n.id === 'n1').risk).toBe('two')
+})
+
 test('taking altitude asks for roles and for titles that match the work', async ($, on) => {
   mock.clock(on)
   bottoms(on, [], new Map())

@@ -568,6 +568,7 @@ export function outline(tree: Tree): string {
     + (n.acceptance ? ` accept: ${cut(n.acceptance, 80)}` : '')
     + (n.iterations?.length ? ` ↻${n.iterations.length} (last: ${n.iterations[n.iterations.length - 1].passed ? 'passed' : 'not yet'}, ${cut(n.iterations[n.iterations.length - 1].result, 60)})` : '')
     + (n.role ? ` role: ${n.role}` : '')
+    + (n.risk ? ` risk: ${n.risk}` : '')
     + (n.skills?.length ? ` skills: ${n.skills.map(k => `${k.name}${k.uses?.length ? ` (used ${k.uses.length}×)` : k.planned === false ? '' : ' (planned)'}`).join(', ')}` : '')
     + (n.scope?.length ? ` scope: ${n.scope.slice(0, 4).join(', ')}` : '')
     + (n.evidence?.length ? ` evidence: ${n.evidence.filter(x => x.verdict === 'confirmed').length}/${n.evidence.length} confirmed` : '')

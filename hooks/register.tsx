@@ -18,6 +18,7 @@ import { buildBrain, describe, elementOf } from './brain'
 import type { BrainSource } from './brain'
 import { buildSkills, parseEvents, parseSkillLog, skillOf } from './skills'
 import type { SkillFiles } from './skills'
+import { RISKS, checkRules } from './rules'
 import { ROLES_FILE, knownRole, parseRoles, roleLabel, roleOf, rolePaths, type Role } from './roles'
 import type { Event } from './log'
 import {
@@ -146,6 +147,28 @@ async function repeatedError($: $, output: string, node: string | undefined): Pr
 }
 
 /** The page's role filter: the taxonomy as flat paths, and each node's role (set, or inferred from its scope). */
+/** The five rules checked against settings, instructions and the tree; files are re-read at most every 2 minutes. */
+async function rulesSnapshot($: $, t: Tree) {
+  const c = await ctx($) as { rulesFiles?: { at: number; settings: Record<string, unknown>[]; instructions: { path: string; text: string }[]; riskFile: boolean } }
+  const now = Date.now()
+  if (!c.rulesFiles || now - c.rulesFiles.at > 120_000) {
+    const root = await rootOf($)
+    const home = await $.env.get('HOME').catch(() => undefined) ?? ''
+    const settings: Record<string, unknown>[] = []
+    for (const f of [`${root}.claude/settings.local.json`, `${root}.claude/settings.json`, ...(home ? [`${home}/.claude/settings.json`] : [])]) {
+      try { settings.push(JSON.parse(await $.fs.read(f) as string)) } catch { /* no file, or not JSON */ }
+    }
+    const instructions: { path: string; text: string }[] = []
+    const add = async (abs: string, rel: string) => { const x = await $.fs.read(abs).catch(() => '') as string; if (x) instructions.push({ path: rel, text: x.slice(0, 40_000) }) }
+    await add(`${root}CLAUDE.md`, 'CLAUDE.md'); await add(`${root}.claude/CLAUDE.md`, '.claude/CLAUDE.md')
+    if (home) await add(`${home}/.claude/CLAUDE.md`, '~/.claude/CLAUDE.md')
+    for (const e of await $.fs.list(`${root}.claude/skills`).catch(() => [] as { name: string; kind: string }[])) if (e.kind === 'directory') await add(`${root}.claude/skills/${e.name}/SKILL.md`, `.claude/skills/${e.name}/SKILL.md`)
+    const riskFile = !!(await $.fs.read(`${root}risk.md`).catch(() => '') || await $.fs.read(`${root}.claude/risk.md`).catch(() => ''))
+    c.rulesFiles = { at: now, settings, instructions, riskFile }
+  }
+  return { rules: checkRules({ ...c.rulesFiles, advisor: await advisorOf($).catch(() => undefined), tree: t }) }
+}
+
 async function rolesSnapshot($: $, t: Tree) {
   const roles = await readRoles($)
   const nodeRoles: Record<string, { path: string; inferred: boolean; label: string }> = {}
@@ -186,8 +209,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.35.0'
-export const WHATS_NEW = 'Skills per node: the plan names the skills each node will use and why; every real use is recorded on the node in hand. Click a node on the page to see its skills: used, planned, or ran outside the plan.'
+export const VERSION = '0.36.0'
+export const WHATS_NEW = 'The five rules of today’s Claude Code, applied and shown: a Rules panel on the page checks steering (no shouting), auto mode, the deny list, proof of done and review by risk, and the advisor, with one click to ask Claude to fix each. Every step now carries its risk: who signs it off.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -219,6 +242,7 @@ For every task, apply Felix Rieseberg's be-ambitious method and record your reas
 12. Models: with model routing on, each node runs on the model and effort it needs. To pin one (the user asks for it, or a node keeps failing), set model and effort on the node.
 15. Long tasks: after each meaningful stage of a node, and before you stop, write its handoff (files, checks done, open questions, next action) with tree_upsert: a later session resumes from it. When tree_get shows a handoff on an unfinished node, continue from it; do not start the node over. A node's title and summary must say exactly what its work is: before working, check that the work in hand belongs to the node shown as current; if it does not, switch to (or create) the node it belongs to instead of logging it under an unrelated one, and when a node's work has drifted from its title, rename it and rewrite its summary so the title states the real outcome. Give each node a role (role field: product, fde or platform, down to the craft, e.g. product/engineering/backend) so people can filter the tree by what they do; left out, it is inferred from the scope. Give a node a scope (globs) when its writes should stay in known places: auto mode only runs nodes in parallel when their scopes are disjoint, and a node without one runs alone. Evidence is pinned to the commit it was gathered on; if another branch later changes those files, the node goes back to review (STALE PROOF in tree_get): re-run the reviewer. When the plugin says the same error came back twice, stop retrying the same fix and get advice first (the advisor if one is set, else an opus subagent that diagnoses and does not write code). Before setting a node done in auto mode, spawn the reviewer subagent (subagent_type "ambiflex:ambiflex-reviewer", no #id in its description) with the node's goal, its acceptance, the files to inspect and the claims to check; pass its table as evidence. Fix incorrect rows and re-review; a node with unresolved rows stays in review.
 16. Skills: when you present the plan, say for each node which skills you will use (the session's skill listing, and the advisor when one is set) and why, and store them with tree_upsert skills [{name, why}]. Use a skill only where it brings something; the page shows each node's planned skills, each real use, and the skills that ran unplanned.
+17. The five rules (the page's Rules panel checks them): steer less (plain instructions, no shouting); leave reversible steps to auto mode and ask before anything you cannot take back (pushing to production, deleting unsaved work, reading a key, sending to many people); give every step a definition of done and a check that passes or fails, and show the check's actual output; hand the work to a separate reviewer (ambiflex-reviewer), never review your own; give each step a risk (agent, one or two, from risk.md when there is one) and tell the user which group a finished job is in before asking for sign-off; act as the master session: one subagent per independent node, consult the advisor at the big decisions.
 Keep the tree readable: a title names the finding, not the topic, in up to 40 characters ("8 kHz costs 0.85 pt", not "Telephony audio"); put the one-line result in headline and long text in detail. tree_set_goal never replaces an existing goal unless you pass replace: true, which you do only when the user asked for a new goal.`
 
 const NODE_SCHEMA = {
@@ -260,6 +284,7 @@ const NODE_SCHEMA = {
       properties: { files: { type: 'array', items: { type: 'string' }, description: 'Files the work left (paths).' }, checks: { type: 'array', items: { type: 'string' }, description: 'Checks done, with their result.' }, open: { type: 'array', items: { type: 'string' }, description: 'Open questions.' }, next: { type: 'string', description: 'The next action.' } },
     },
     scope: { type: 'array', items: { type: 'string' }, description: 'Paths (globs from the project root, e.g. "src/auth/**", "docs/*.md") this node may write. While it is worked, Edit and Write outside them are refused. Empty array clears it.' },
+    risk: { type: 'string', enum: RISKS, description: 'Review by risk, once the checks pass: agent (small changes such as docs, typos: checks are enough), one (users or customers see it: one person signs off), two (money or legal: two or more people). Follows risk.md when the project has one.' },
     skills: {
       type: 'array', description: 'The skills (Skill tool: a skill of the session listing, such as code-review, simplify, security-review, dataviz, or one in .claude/skills) this node will use, each with why: what it brings to this node. Recommend them when you present the plan. The plugin records each real use of a skill on the node in hand by itself. Empty array clears the planned ones (uses stay).',
       items: { type: 'object', properties: { name: { type: 'string' }, why: { type: 'string' } }, required: ['name', 'why'] },
@@ -418,7 +443,7 @@ async function save($: $, next: Tree) {
   if (guard.blocked) throw new Error(guard.warning)
   await update($, tree, () => next)
   // The snapshot names its project, so a page can tell whose tree it shows.
-  const snapshot = { ...next, project: await projectName($), pluginVersion: VERSION, proof: proofScore(next), blockers: blockers(next, new Date().toISOString()).slice(0, 12), routing: await routingMode($), routes: routes(next, await routingCap($)), topModel: TIERS[Math.max(0, await routingCap($))] ?? 'fable', calls: await callRows($).catch(() => []), ...(await rolesSnapshot($, next)), ...(guard.overhead ? { overhead: guard.overhead } : {}) }
+  const snapshot = { ...next, project: await projectName($), pluginVersion: VERSION, proof: proofScore(next), blockers: blockers(next, new Date().toISOString()).slice(0, 12), routing: await routingMode($), routes: routes(next, await routingCap($)), topModel: TIERS[Math.max(0, await routingCap($))] ?? 'fable', calls: await callRows($).catch(() => []), ...(await rolesSnapshot($, next)), ...(await rulesSnapshot($, next).catch(() => ({}))), ...(guard.overhead ? { overhead: guard.overhead } : {}) }
   await $.fs.write((await FILE($)), `${JSON.stringify(snapshot, null, 2)}\n`)
   // The page follows the tree by itself, and only this project's page (its record names the project).
   // pushDoc also keeps the local copy the local page reads, page or not.
@@ -2468,6 +2493,7 @@ ${outline(await read($, tree))}` }
     if (node.evidence?.some(x => x.verdict !== 'confirmed') && node.status === 'review') notes.push(`kept at "needs review": ${node.evidence.filter(x => x.verdict !== 'confirmed').length} evidence row(s) incorrect or unresolved`)
     if (input.status === 'done' && node.status === 'review' && !reviewNote.length) notes.push('kept at "needs review": no verification was given, or the acceptance criterion has no passing iteration')
     if (node.lens !== 'goal' && !knownRole(await readRoles($), node.role)) { const g = roleOf(await readRoles($), node, new Map(after.nodes.map(n => [n.id, n]))).path; notes.push(`no role set${g ? `: shown as ${g} (guessed); confirm it with tree_upsert {id: "${node.id}", role}` : ': give it one with tree_upsert {id, role}'}`) }
+    if (node.status === 'done' && (node.risk === 'one' || node.risk === 'two')) notes.push(`risk ${node.risk}: ${node.risk === 'two' ? 'two people' : 'one person'} must sign it off; tell the user and wait for their validation before publishing or merging`)
     if (input.status === 'blocked' && node.status !== 'blocked') notes.push('not blocked: blockedOn is required')
     if (input.status === 'moved' && node.status !== 'moved') notes.push('not moved: movedTo is required')
     // Read the write back from disk: what a later session (and the page) will see.

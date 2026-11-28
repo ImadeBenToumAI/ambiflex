@@ -56,6 +56,8 @@ export type TreeNode = {
   role?: string
   /** Skills the plan picked for this node (why) and each time one ran on it (uses). A use with no planned entry shows as unplanned. */
   skills?: NodeSkill[]
+  /** Who signs the work off once its checks pass: agent (checks only), one person, or two (money, legal). */
+  risk?: 'agent' | 'one' | 'two'
   /** The commit the evidence was gathered on; files in scope or handoff that change after it make the proof stale. */
   evidenceSha?: string
   /** Why the proof no longer matches the code (files changed since evidenceSha); empty once new evidence lands. */
