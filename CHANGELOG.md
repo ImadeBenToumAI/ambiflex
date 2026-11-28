@@ -2,6 +2,17 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.37.0
+
+- **Six more checks in the Rules panel**, from Lydia Hallie's talk "Rethinking Claude Code Best Practices". Each comes with "Ask Claude to fix":
+  - CLAUDE.md holds only what the repo cannot say: it flags lines that describe the stack or tour obvious folders.
+  - Auto mode knows your trusted repos, buckets and domains.
+  - The shell sandbox is on and SSH keys are denied.
+  - Hooks run the checks that must run, and exit with code 2 to block.
+  - CI gates every PR, and Claude fixes its failures.
+  - The project is ready for cloud sessions: `.env` is ignored by git and deny rules are committed.
+- **Bugs confirmed before they are fixed.** A second agent confirms each bug a review reports.
+
 ## 0.36.0
 
 - **The five rules, applied and shown.** A **Rules** button on the page opens a panel that checks the project against the five rules of working with today's Claude Code. Each rule shows ✓, ✗ or – with what was found:

@@ -149,7 +149,7 @@ async function repeatedError($: $, output: string, node: string | undefined): Pr
 /** The page's role filter: the taxonomy as flat paths, and each node's role (set, or inferred from its scope). */
 /** The five rules checked against settings, instructions and the tree; files are re-read at most every 2 minutes. */
 async function rulesSnapshot($: $, t: Tree) {
-  const c = await ctx($) as { rulesFiles?: { at: number; settings: Record<string, unknown>[]; instructions: { path: string; text: string }[]; riskFile: boolean } }
+  const c = await ctx($) as { rulesFiles?: { at: number; settings: Record<string, unknown>[]; instructions: { path: string; text: string }[]; riskFile: boolean; projectSettings?: Record<string, unknown>; workflows?: { name: string; text: string }[]; gitignore?: string } }
   const now = Date.now()
   if (!c.rulesFiles || now - c.rulesFiles.at > 120_000) {
     const root = await rootOf($)
@@ -164,7 +164,12 @@ async function rulesSnapshot($: $, t: Tree) {
     if (home) await add(`${home}/.claude/CLAUDE.md`, '~/.claude/CLAUDE.md')
     for (const e of await $.fs.list(`${root}.claude/skills`).catch(() => [] as { name: string; kind: string }[])) if (e.kind === 'directory') await add(`${root}.claude/skills/${e.name}/SKILL.md`, `.claude/skills/${e.name}/SKILL.md`)
     const riskFile = !!(await $.fs.read(`${root}risk.md`).catch(() => '') || await $.fs.read(`${root}.claude/risk.md`).catch(() => ''))
-    c.rulesFiles = { at: now, settings, instructions, riskFile }
+    let projectSettings: Record<string, unknown> | undefined
+    try { projectSettings = JSON.parse(await $.fs.read(`${root}.claude/settings.json`) as string) } catch { /* none */ }
+    const workflows: { name: string; text: string }[] = []
+    for (const e of await $.fs.list(`${root}.github/workflows`).catch(() => [] as { name: string; kind: string }[])) if (/\.ya?ml$/.test(e.name)) workflows.push({ name: e.name, text: (await $.fs.read(`${root}.github/workflows/${e.name}`).catch(() => '') as string).slice(0, 20_000) })
+    const gitignore = await $.fs.read(`${root}.gitignore`).catch(() => '') as string
+    c.rulesFiles = { at: now, settings, instructions, riskFile, projectSettings, workflows, gitignore }
   }
   return { rules: checkRules({ ...c.rulesFiles, advisor: await advisorOf($).catch(() => undefined), tree: t }) }
 }
@@ -209,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.36.0'
-export const WHATS_NEW = 'The five rules of today’s Claude Code, applied and shown: a Rules panel on the page checks steering (no shouting), auto mode, the deny list, proof of done and review by risk, and the advisor, with one click to ask Claude to fix each. Every step now carries its risk: who signs it off.'
+export const VERSION = '0.37.0'
+export const WHATS_NEW = 'Rules panel: six more checks from the talk (CLAUDE.md holds only what the repo cannot say, auto mode trusted places, sandbox and SSH keys, hooks for the checks that must run, CI as the gate with autofix, ready for cloud sessions), and each bug a review reports is confirmed by a second agent.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -242,7 +247,7 @@ For every task, apply Felix Rieseberg's be-ambitious method and record your reas
 12. Models: with model routing on, each node runs on the model and effort it needs. To pin one (the user asks for it, or a node keeps failing), set model and effort on the node.
 15. Long tasks: after each meaningful stage of a node, and before you stop, write its handoff (files, checks done, open questions, next action) with tree_upsert: a later session resumes from it. When tree_get shows a handoff on an unfinished node, continue from it; do not start the node over. A node's title and summary must say exactly what its work is: before working, check that the work in hand belongs to the node shown as current; if it does not, switch to (or create) the node it belongs to instead of logging it under an unrelated one, and when a node's work has drifted from its title, rename it and rewrite its summary so the title states the real outcome. Give each node a role (role field: product, fde or platform, down to the craft, e.g. product/engineering/backend) so people can filter the tree by what they do; left out, it is inferred from the scope. Give a node a scope (globs) when its writes should stay in known places: auto mode only runs nodes in parallel when their scopes are disjoint, and a node without one runs alone. Evidence is pinned to the commit it was gathered on; if another branch later changes those files, the node goes back to review (STALE PROOF in tree_get): re-run the reviewer. When the plugin says the same error came back twice, stop retrying the same fix and get advice first (the advisor if one is set, else an opus subagent that diagnoses and does not write code). Before setting a node done in auto mode, spawn the reviewer subagent (subagent_type "ambiflex:ambiflex-reviewer", no #id in its description) with the node's goal, its acceptance, the files to inspect and the claims to check; pass its table as evidence. Fix incorrect rows and re-review; a node with unresolved rows stays in review.
 16. Skills: when you present the plan, say for each node which skills you will use (the session's skill listing, and the advisor when one is set) and why, and store them with tree_upsert skills [{name, why}]. Use a skill only where it brings something; the page shows each node's planned skills, each real use, and the skills that ran unplanned.
-17. The five rules (the page's Rules panel checks them): steer less (plain instructions, no shouting); leave reversible steps to auto mode and ask before anything you cannot take back (pushing to production, deleting unsaved work, reading a key, sending to many people); give every step a definition of done and a check that passes or fails, and show the check's actual output; hand the work to a separate reviewer (ambiflex-reviewer), never review your own; give each step a risk (agent, one or two, from risk.md when there is one) and tell the user which group a finished job is in before asking for sign-off; act as the master session: one subagent per independent node, consult the advisor at the big decisions.
+17. The five rules (the page's Rules panel checks them): steer less (plain instructions, no shouting); leave reversible steps to auto mode and ask before anything you cannot take back (pushing to production, deleting unsaved work, reading a key, sending to many people); give every step a definition of done and a check that passes or fails, and show the check's actual output; hand the work to a separate reviewer (ambiflex-reviewer), never review your own, and have a second agent confirm each bug a review reports before fixing it; give each step a risk (agent, one or two, from risk.md when there is one) and tell the user which group a finished job is in before asking for sign-off; act as the master session: one subagent per independent node, consult the advisor at the big decisions.
 Keep the tree readable: a title names the finding, not the topic, in up to 40 characters ("8 kHz costs 0.85 pt", not "Telephony audio"); put the one-line result in headline and long text in detail. tree_set_goal never replaces an existing goal unless you pass replace: true, which you do only when the user asked for a new goal.`
 
 const NODE_SCHEMA = {
