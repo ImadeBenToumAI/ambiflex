@@ -2,6 +2,14 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.38.0
+
+- **Session → page.** A document that could not reach the page (page unreachable, no page yet, write refused) is now kept and written again as soon as the page answers. Before, it was lost until the next change, so a session's progress could stay missing from its page.
+- **A page for every project.** A project with a goal and at least one step, but no page, gets its page published at the end of a turn: once per session, and you approve the publish. The new `autoPage` option turns this off.
+- **Every project in the hub.** Every project now reports to the account's hub, unless it left it (`/ambiflex hub leave`). A newly published page sends its card at once.
+- **Page → session.** When the session does not hold the page's comment watch, it now retries after 3 minutes instead of 30, and also at the start of each turn. Clicks queued while no session was listening run within 2 minutes, and at once when the watch is gained.
+- **Diagnosis.** `/ambiflex doctor` lists the documents waiting to reach the page, and the hub status.
+
 ## 0.37.0
 
 - **Six more checks in the Rules panel**, from Lydia Hallie's talk "Rethinking Claude Code Best Practices". Each comes with "Ask Claude to fix":

@@ -214,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.37.0'
-export const WHATS_NEW = 'Rules panel: six more checks from the talk (CLAUDE.md holds only what the repo cannot say, auto mode trusted places, sandbox and SSH keys, hooks for the checks that must run, CI as the gate with autofix, ready for cloud sessions), and each bug a review reports is confirmed by a second agent.'
+export const VERSION = '0.38.0'
+export const WHATS_NEW = 'Sync both ways, and every project in the hub: what could not reach the page is written again as soon as it answers; a project with a tree and no page gets its page published; every project reports to the hub unless it left; page clicks find the session sooner (the watch is retried after 3 minutes, queued clicks run within 2).'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -847,6 +847,7 @@ async function pushLive($: $, force = false) {
       ...(c.tasks?.main?.length && !map.main ? { tasks: c.tasks.main } : {}), ...(c.ack ? { ack: c.ack } : {}) }
     await $.fs.write((await LIVE($)), `${JSON.stringify(doc, null, 2)}\n`).catch(() => undefined)
     await pushDoc($, 'live', doc, true)
+    await flushPending($).catch(() => undefined)
   } finally {
     c.pushing = false
   }
@@ -884,7 +885,8 @@ async function saveHub($: $, url: string) {
 
 /** Whether this project chose to report to the account's hub: .ambiflex/hub.json with joined: true. */
 async function hubJoined($: $): Promise<boolean> {
-  try { return !!(JSON.parse((await $.fs.read(`${await rootOf($)}.ambiflex/hub.json`).catch(() => '')) as string || '{}') as { joined?: boolean }).joined } catch { return false }
+  // Every project reports to the hub unless it left it (/ambiflex hub leave writes joined: false).
+  try { return (JSON.parse((await $.fs.read(`${await rootOf($)}.ambiflex/hub.json`).catch(() => '')) as string || '{}') as { joined?: boolean }).joined !== false } catch { return true }
 }
 async function setHubJoined($: $, joined: boolean, url?: string) {
   const f = `${await rootOf($)}.ambiflex/hub.json`
@@ -945,7 +947,7 @@ async function pushHub($: $, force = false) {
   const now = await $.clock.now()
   if (!force && now - (c.hubAt ?? 0) < HUB_EVERY) return
   c.hubAt = now
-  // Only a project the user enrolled (/ambiflex hub join, or publishing the hub from it) reports to the hub.
+  // Every project reports, unless it left the hub (/ambiflex hub leave).
   if (!(await hubJoined($))) return
   const url = await hubUrl($)
   if (!url) {
@@ -1094,9 +1096,11 @@ async function pushDoc($: $, collection: string, data: Record<string, unknown>, 
   await $.fs.write(`${await rootOf($)}.ambiflex/docs/${collection}.json`, JSON.stringify(data)).catch(() => undefined)
   const c = await ctx($)
   // After a failure the page is left alone for two minutes, then tried again: never off for the whole session.
-  if (c.liveOff && Date.now() < (c.liveRetryAt ?? 0)) return
+  const pend = c as { pendingDocs?: Record<string, { data: Record<string, unknown>; strict: boolean }> }
+  const keep = () => { (pend.pendingDocs ??= {})[collection] = { data, strict } }
+  if (c.liveOff && Date.now() < (c.liveRetryAt ?? 0)) { keep(); return }
   const url = await artifactUrl($, strict)
-  if (!url) { c.syncReason = 'no page recorded for this project (/ambiflex page)'; return }
+  if (!url) { c.syncReason = 'no page recorded for this project (/ambiflex page)'; keep(); return }
   const set = () => $.tool.call({ tool: 'ArtifactData', action: 'set', url, collection, doc_id: 'current', data, ...(docVersions[`${url}#${collection}`] ? { if_version: docVersions[`${url}#${collection}`] } : {}) } as never)
   let r = await set().catch(() => undefined)
   if (failed(r)) {
@@ -1104,10 +1108,24 @@ async function pushDoc($: $, collection: string, data: Record<string, unknown>, 
     const got = await $.tool.call({ tool: 'ArtifactData', action: 'get', url, collection, doc_id: 'current' } as never).catch(() => undefined)
     docVersions[`${url}#${collection}`] = versionIn(got)
     r = await set().catch(() => undefined)
-    if (failed(r)) { c.liveOff = true; c.liveRetryAt = Date.now() + 120e3; c.syncReason = reasonOf(r); c.syncFailedAt = new Date().toISOString(); return }
+    if (failed(r)) { c.liveOff = true; c.liveRetryAt = Date.now() + 120e3; c.syncReason = reasonOf(r); c.syncFailedAt = new Date().toISOString(); keep(); return }
   }
+  if (pend.pendingDocs?.[collection]?.data === data) delete pend.pendingDocs[collection]
   c.liveOff = false; c.syncReason = undefined; c.syncOkAt = new Date().toISOString()
   docVersions[`${url}#${collection}`] = versionIn(r) ?? docVersions[`${url}#${collection}`]
+}
+
+/**
+ * Documents a sync could not write (page down, no page yet, a write refused) are kept, newest per collection,
+ * and written again once the page answers: a change made while the page was out of reach still reaches it.
+ */
+async function flushPending($: $) {
+  const c = await ctx($) as { pendingDocs?: Record<string, { data: Record<string, unknown>; strict: boolean }>; liveOff?: boolean; liveRetryAt?: number; blocked?: boolean }
+  if (c.blocked || !c.pendingDocs || (c.liveOff && Date.now() < (c.liveRetryAt ?? 0))) return
+  for (const [k, v] of Object.entries(c.pendingDocs)) {
+    await pushDoc($, k, v.data, v.strict)
+    if (c.liveOff) return
+  }
 }
 
 /** The task id a background launch reports ("…with ID: b1x2…", "task_id": "…"). */
@@ -1581,6 +1599,10 @@ async function doctor($: $): Promise<string> {
   if (c.syncReason) lines.push(`NOT syncing: ${c.syncReason}${c.syncFailedAt ? ` (since ${c.syncFailedAt})` : ''}. Retried every 2 minutes.`)
   else if (c.syncOkAt) lines.push(`Syncing: last write ${c.syncOkAt}. The page shows live activity, tasks and subagents.`)
   else lines.push('No write yet in this session.')
+  const pending = Object.keys((c as { pendingDocs?: Record<string, unknown> }).pendingDocs ?? {})
+  if (pending.length) lines.push(`Waiting to reach the page: ${pending.join(', ')} (written again as soon as it answers).`)
+  const hub = await hubUrl($).catch(() => undefined)
+  lines.push(!(await hubJoined($)) ? 'Hub: this project left it (/ambiflex hub join to come back).' : hub ? `Hub: ${hub} (this project's card is written there every minute).` : 'Hub: none found for the account yet (/ambiflex hub publishes it).')
   return lines.join('\n') + cost
 }
 
@@ -1748,13 +1770,40 @@ async function claimWatch($: $) {
   const c = await ctx($) as { watchAt?: number; watchOk?: string; blocked?: boolean }
   if (c.blocked) return
   const now = await $.clock.now()
-  if (c.watchAt && now - c.watchAt < 30 * 60e3) return
+  // Held: renewed every half hour. Not held: tried again after three minutes, so clicks find this session soon.
+  if (c.watchAt && now - c.watchAt < (c.watchOk ? 30 * 60e3 : 3 * 60e3)) return
   c.watchAt = now
   const url = await artifactUrl($, true)
   if (!url) return
   const r = await $.tool.call({ tool: 'ArtifactComments', action: 'watch', url } as never).catch((err: unknown) => ({ error: String(err) }))
   const text = JSON.stringify(r ?? '')
+  const was = c.watchOk
   c.watchOk = /error|denied|refus|not found|cannot/i.test(text) && !/watching|registered|already/i.test(text) ? '' : new Date(now).toISOString()
+  // Just got the watch: the page learns at once that clicks reach this session, and what waited in the queue is run.
+  if (c.watchOk && !was) { await pushLive($, true).catch(() => undefined); (c as { drainAt?: number }).drainAt = 0 }
+}
+
+/**
+ * A project with a tree and no page: the session asks Claude to publish it (once per session), so every project
+ * has its page and its card in the hub without the user typing /ambiflex page. autoPage: false turns it off.
+ */
+async function missingPage($: $) {
+  const c = await ctx($) as { pageAsked?: boolean; blocked?: boolean; pageUrlSeen?: string }
+  if (c.blocked) return
+  const url = await artifactUrl($, true)
+  if (url) {
+    // A page recorded since the last turn: its card goes to the hub now, not in a minute.
+    if (c.pageUrlSeen !== url) { c.pageUrlSeen = url; await pushHub($, true).catch(() => undefined) }
+    return
+  }
+  if (c.pageAsked || !options.autoPage) return
+  const t = await read($, tree)
+  if (!t.goal || !t.nodes.some(n => n.lens !== 'goal')) return
+  c.pageAsked = true
+  await notePageStatus($, { to: VERSION, via: 'session', state: 'asked', why: 'no page yet' })
+  $.ui.toast('This project has no Ambiflex page yet: Claude publishes it now.')
+  const { ask } = await pageRequest($)
+  await handOver($, `${ask} Then its card appears in the account's hub by itself.`)
 }
 
 async function stalePage($: $) {
@@ -1780,7 +1829,7 @@ async function stalePage($: $) {
  */
 async function drainQueue($: $) {
   const c = await ctx($) as { drainAt?: number; blocked?: boolean }
-  if (c.blocked || (c.drainAt && Date.now() - c.drainAt < 15 * 60e3)) return
+  if (c.blocked || (c.drainAt && Date.now() - c.drainAt < 2 * 60e3)) return
   c.drainAt = Date.now()
   const url = await artifactUrl($, true)
   if (!url) return
@@ -2047,9 +2096,10 @@ type Options = {
   hourlyRateUsd: number
   parallel: number
   hubShowMachine: boolean
+  autoPage: boolean
 }
 
-let options: Options = { compactAtPct: 70, routing: 'off', topModel: '', planUsd: 0, brainUserLevel: false, autoRepublish: true, wakeWord: 'ambiflex', budgetUsd: 0, alertPct: 80, rateLimitAlertPct: 80, hourlyRateUsd: 0, parallel: 3, installPing: false, hubShowMachine: false }
+let options: Options = { compactAtPct: 70, routing: 'off', topModel: '', planUsd: 0, brainUserLevel: false, autoRepublish: true, wakeWord: 'ambiflex', budgetUsd: 0, alertPct: 80, rateLimitAlertPct: 80, hourlyRateUsd: 0, parallel: 3, installPing: false, hubShowMachine: false, autoPage: true }
 const warnedLimits = new Set<string>()
 
 /** Reads the session's own cost ledger and rate limits; projects what is left; raises the alerts. */
@@ -2365,6 +2415,7 @@ ${outline(await read($, tree))}` }
     for (const id of endedTasks(e.text)) await setLive($, `bg:${id}`, null).catch(() => undefined)
     // A turn started by a page action (a comment or a queued click): say so on the page at once.
     // "Update this page" on the page: the turn calls tree_page_update; no second republish at its end.
+    claimWatch($).catch(() => undefined)
     if (/\[tree\] Update this Ambiflex page now/.test(e.text)) (await ctx($) as { pageChecked?: boolean }).pageChecked = true
     const asked = /\[tree\] ([^\n]{1,240})/.exec(e.text)
     // The receipt says which session got it: the page checks it is this project's own session.
@@ -2420,6 +2471,8 @@ ${outline(await read($, tree))}` }
     await stallCheck($).catch(() => undefined)
     await claimWatch($).catch(() => undefined)
     if (!(await read($, tree)).auto.on) await stalePage($).catch(() => undefined)
+    if (!(await read($, tree)).auto.on) await missingPage($).catch(() => undefined)
+    await flushPending($).catch(() => undefined)
     if (!(await read($, tree)).auto.on) await drainQueue($).catch(() => undefined)
     await drainLocal($, true).catch(() => undefined)
     const c = await ctx($)

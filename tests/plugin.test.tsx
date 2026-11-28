@@ -551,6 +551,34 @@ test('live: tasks ride their loop, a subagent without #node works for the node i
   expect(liveDoc().agents).toContainEqual(expect.objectContaining({ id: 'agent-9', node: 'n1' }))
 })
 
+test('a project with a tree and no page gets one asked for; what could not sync is written once the page exists; its card reaches the hub unasked', async ($, on) => {
+  mock.clock(on)
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  bottoms(on, toasts, files)
+  const prompts: string[] = []
+  on('prompt.submit', async (_$, e) => { prompts.push(e.text); return { text: e.text } as never })
+  const writes: { url: string; collection: string; doc_id: string }[] = []
+  on('tool.call', { tool: 'ArtifactData' }, async (_$: any, e: any) => { if (e.action === 'set') writes.push({ url: e.url, collection: e.collection, doc_id: e.doc_id }); return { result: 'Database write committed (version 1)' } as never })
+  on('tool.call', { tool: 'ArtifactComments' }, async () => ({ result: 'watching' }) as never)
+  on('tool.call', { tool: 'Artifact' }, async () => ({ result: 'no artifacts' }) as never)
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_set_goal', goal: 'Ship' } as never)
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', title: 'Risk: vendor lock-in', lens: 'step' } as never)
+  expect(writes.length).toBe(0)
+  await turn($, 'end_turn')
+  expect(prompts.filter(p => p.includes('Publish the interactive Ambiflex page')).length).toBe(1)
+  expect(toasts.some(t => t.includes('no Ambiflex page yet'))).toBe(true)
+  await turn($, 'end_turn')
+  expect(prompts.filter(p => p.includes('Publish the interactive Ambiflex page')).length).toBe(1)
+  const project = String(prompts[0]).match(/"project": "([^"]*)"/)![1]
+  const dir = String([...files.keys()].find(k => k.endsWith('page.html'))).replace('page.html', '')
+  files.set(`${dir}artifact.json`, JSON.stringify({ url: 'https://claude.ai/artifact/page', project, pageVersion: VERSION }))
+  files.set(`${dir}hub.json`, JSON.stringify({ url: 'https://claude.ai/artifact/hub' }))
+  await turn($, 'end_turn')
+  expect(writes).toContainEqual({ url: 'https://claude.ai/artifact/page', collection: 'tree', doc_id: 'current' })
+  expect(writes.some(w => w.url === 'https://claude.ai/artifact/hub' && w.collection === 'projects')).toBe(true)
+})
+
 test('security: a button queue found in the repository is never handed to the session', async ($, on) => {
   mock.clock(on)
   const files = new Map<string, string>()
