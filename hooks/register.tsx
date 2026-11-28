@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ResolveInput } from 'claude-code'
 
-import type { BranchInfo, Cost, GitCommit, LiveActivity, Status, Tab, Tree, TreeNode } from '../types'
+import type { BranchInfo, Cost, GitCommit, LiveActivity, Status, NodeSkill, Tab, Tree, TreeNode } from '../types'
 import { emptyLedger, estTokens, noteCall, noteCompact, noteRequest, overhead, overheadLine, type Ledger, type Overhead } from './overhead'
 import { PING_URL, isoWeek, weekUrl } from './ping'
 import { LOG_FILE, eventsFromSnapshot, parseLog, replay, serialize } from './log'
@@ -186,8 +186,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.34.1'
-export const WHATS_NEW = 'Large trees sync again: when the tree would pass the page store limit (256 KB), the page gets a lighter copy, cut step by step (long details, old iterations and handoffs, closed nodes text). The tree file keeps everything; the page says it shows a light copy.'
+export const VERSION = '0.35.0'
+export const WHATS_NEW = 'Skills per node: the plan names the skills each node will use and why; every real use is recorded on the node in hand. Click a node on the page to see its skills: used, planned, or ran outside the plan.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -218,6 +218,7 @@ For every task, apply Felix Rieseberg's be-ambitious method and record your reas
 13. External runs: when a node's work runs outside you (a VM, a container, a CI job, a detached process), set run on the node when it starts (state running, resource, ratePerHour, logUri), send run { state: "running" } as a heartbeat each time you check it, and set done, failed or stopped when it ends, and stop the resource. Every exit path of a job script writes a terminal marker (done or failed with its stage), so a crash is never silence.
 12. Models: with model routing on, each node runs on the model and effort it needs. To pin one (the user asks for it, or a node keeps failing), set model and effort on the node.
 15. Long tasks: after each meaningful stage of a node, and before you stop, write its handoff (files, checks done, open questions, next action) with tree_upsert: a later session resumes from it. When tree_get shows a handoff on an unfinished node, continue from it; do not start the node over. A node's title and summary must say exactly what its work is: before working, check that the work in hand belongs to the node shown as current; if it does not, switch to (or create) the node it belongs to instead of logging it under an unrelated one, and when a node's work has drifted from its title, rename it and rewrite its summary so the title states the real outcome. Give each node a role (role field: product, fde or platform, down to the craft, e.g. product/engineering/backend) so people can filter the tree by what they do; left out, it is inferred from the scope. Give a node a scope (globs) when its writes should stay in known places: auto mode only runs nodes in parallel when their scopes are disjoint, and a node without one runs alone. Evidence is pinned to the commit it was gathered on; if another branch later changes those files, the node goes back to review (STALE PROOF in tree_get): re-run the reviewer. When the plugin says the same error came back twice, stop retrying the same fix and get advice first (the advisor if one is set, else an opus subagent that diagnoses and does not write code). Before setting a node done in auto mode, spawn the reviewer subagent (subagent_type "ambiflex:ambiflex-reviewer", no #id in its description) with the node's goal, its acceptance, the files to inspect and the claims to check; pass its table as evidence. Fix incorrect rows and re-review; a node with unresolved rows stays in review.
+16. Skills: when you present the plan, say for each node which skills you will use (the session's skill listing, and the advisor when one is set) and why, and store them with tree_upsert skills [{name, why}]. Use a skill only where it brings something; the page shows each node's planned skills, each real use, and the skills that ran unplanned.
 Keep the tree readable: a title names the finding, not the topic, in up to 40 characters ("8 kHz costs 0.85 pt", not "Telephony audio"); put the one-line result in headline and long text in detail. tree_set_goal never replaces an existing goal unless you pass replace: true, which you do only when the user asked for a new goal.`
 
 const NODE_SCHEMA = {
@@ -259,6 +260,10 @@ const NODE_SCHEMA = {
       properties: { files: { type: 'array', items: { type: 'string' }, description: 'Files the work left (paths).' }, checks: { type: 'array', items: { type: 'string' }, description: 'Checks done, with their result.' }, open: { type: 'array', items: { type: 'string' }, description: 'Open questions.' }, next: { type: 'string', description: 'The next action.' } },
     },
     scope: { type: 'array', items: { type: 'string' }, description: 'Paths (globs from the project root, e.g. "src/auth/**", "docs/*.md") this node may write. While it is worked, Edit and Write outside them are refused. Empty array clears it.' },
+    skills: {
+      type: 'array', description: 'The skills (Skill tool: a skill of the session listing, such as code-review, simplify, security-review, dataviz, or one in .claude/skills) this node will use, each with why: what it brings to this node. Recommend them when you present the plan. The plugin records each real use of a skill on the node in hand by itself. Empty array clears the planned ones (uses stay).',
+      items: { type: 'object', properties: { name: { type: 'string' }, why: { type: 'string' } }, required: ['name', 'why'] },
+    },
     role: { type: 'string', description: 'Who this work belongs to: a role path from the project\'s taxonomy (default: product/engineering/frontend|backend|mobile|data, product/experience/ux|qa, fde/requirements/analysis, fde/field/architecture|integration|delivery, platform/agentops/platform|sre, platform/ai/ml|datascience). A shorter path ("product") is a whole layer. Left out, it is inferred from the scope. Empty string clears it.' },
   },
 } as const
@@ -1009,6 +1014,32 @@ async function pushInfra($: $) {
 }
 
 /** The node the writer works on, when that node has a scope the file falls outside of. */
+/** Planned skills replace the planned list; uses already recorded stay, and a skill that ran stays listed. */
+function planSkills(prior: NodeSkill[] | undefined, given: { name?: string; why?: string }[]): NodeSkill[] {
+  const out = new Map<string, NodeSkill>()
+  for (const g of given) { const name = String(g.name ?? '').replace(/^\//, '').trim(); if (name) out.set(name, { name, why: String(g.why ?? '').trim(), planned: true }) }
+  for (const p of prior ?? []) {
+    if (!p.uses?.length) continue
+    const o = out.get(p.name)
+    out.set(p.name, o ? { ...o, uses: p.uses } : { name: p.name, ...(p.why ? { why: p.why } : {}), planned: false, uses: p.uses })
+  }
+  return [...out.values()]
+}
+
+/** A skill ran: record it on the node in hand (the agent's node, else the main one), planned or not. */
+async function noteNodeSkill($: $, name: string, args: string, agentId?: string) {
+  const t = await read($, tree)
+  const id = agentId ? (await read($, live).catch(() => ({} as Record<string, { node?: string }>)))[agentId]?.node : mainNode(t)
+  const n = id ? t.nodes.find(x => x.id === id) : undefined
+  if (!n) return
+  const use = { at: await nowIso($), ...(agentId ? { agent: agentId } : {}), ...(args ? { args: args.slice(0, 200) } : {}) }
+  const list = [...(n.skills ?? [])]
+  const i = list.findIndex(x => x.name === name)
+  if (i >= 0) list[i] = { ...list[i]!, uses: [...(list[i]!.uses ?? []), use].slice(-20) }
+  else list.push({ name, planned: false, uses: [use] })
+  await commit($, { kind: 'upsert', input: { id: n.id, skills: list } as never, isNew: false })
+}
+
 async function outOfScope($: $, file: string, agentId?: string): Promise<{ id: string; scope: string[] } | undefined> {
   if (!file) return undefined
   const t = await read($, tree)
@@ -2421,6 +2452,7 @@ ${outline(await read($, tree))}` }
       if (sha) { input.evidenceSha = sha; input.staleProof = '' }
     }
     if (Array.isArray(input.scope) && !input.scope.length) input.scope = undefined
+    if (Array.isArray(input.skills)) input.skills = planSkills(prior?.skills, input.skills as { name?: string; why?: string }[])
     if (typeof input.role === 'string') {
       const r = input.role.trim()
       if (!r) input.role = ''
@@ -2656,6 +2688,7 @@ ${outline(await read($, tree))}` }
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
     const ran = await next(e)
     const name = String((e as { skill?: string }).skill ?? '').replace(/^\//, '')
+    if (name) await noteNodeSkill($, name, String((e as { args?: string }).args ?? ''), e.agentId).catch(() => undefined)
     if (name) { await noteSkill($, name, 'use', e.agentId).catch(() => undefined); await pushSkills($).catch(() => undefined); await touchBrain($, `.claude/skills/${name}/SKILL.md`, e.agentId).catch(() => undefined) }
     return ran
   })

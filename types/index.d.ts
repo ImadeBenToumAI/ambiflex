@@ -54,6 +54,8 @@ export type TreeNode = {
   scope?: string[]
   /** Who the work belongs to, as a role path from the project's taxonomy: "product/engineering/backend". */
   role?: string
+  /** Skills the plan picked for this node (why) and each time one ran on it (uses). A use with no planned entry shows as unplanned. */
+  skills?: NodeSkill[]
   /** The commit the evidence was gathered on; files in scope or handoff that change after it make the proof stale. */
   evidenceSha?: string
   /** Why the proof no longer matches the code (files changed since evidenceSha); empty once new evidence lands. */
@@ -66,6 +68,7 @@ export type TreeNode = {
   updatedAt: string
 }
 
+export type NodeSkill = { name: string; why?: string; planned?: boolean; uses?: { at: string; agent?: string; args?: string }[] }
 export type Evidence = { claim: string; source: string; verdict: 'confirmed' | 'incorrect' | 'unresolved'; note?: string }
 export type Handoff = { files?: string[]; checks?: string[]; open?: string[]; next?: string; at?: string }
 

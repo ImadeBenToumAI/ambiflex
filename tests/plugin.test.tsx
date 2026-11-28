@@ -866,6 +866,24 @@ test('a node takes a role from the taxonomy; an unknown one is refused and the p
   expect(doc.nodeRoles.n2).toMatchObject({ path: 'product/engineering/frontend', inferred: true })
 })
 
+test('a node lists the skills the plan picked, and each real use lands on the node in hand', async ($, on) => {
+  mock.clock(on)
+  const disk = new Map<string, string>()
+  bottoms(on, [], disk)
+  on('tool.call', { tool: 'Skill' }, async () => ({ result: 'loaded' }) as never)
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_set_goal', goal: 'Ship' } as never)
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', title: 'Checkout API', lens: 'step', status: 'exploring', skills: [{ name: 'code-review', why: 'catch bugs before the PR' }, { name: 'simplify', why: 'trim the diff' }] } as never)
+  await $.tool.call({ tool: 'Skill', skill: 'code-review', args: 'high' } as never)
+  await $.tool.call({ tool: 'Skill', skill: 'dataviz' } as never)
+  const got = String(((await $.tool.call({ tool: 'mcp__ambiflex__tree_get' } as never)) as { result?: unknown }).result)
+  expect(got).toContain('skills: code-review (used 1×), simplify (planned), dataviz')
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', id: 'n1', skills: [{ name: 'simplify', why: 'trim' }] } as never)
+  const doc = JSON.parse([...disk.entries()].find(([k]) => k.endsWith('.ambiflex/docs/tree.json'))![1])
+  const sk = doc.nodes.find((n: { id: string }) => n.id === 'n1').skills
+  expect(sk.map((x: { name: string }) => x.name).sort()).toEqual(['code-review', 'dataviz', 'simplify'])
+  expect(sk.find((x: { name: string }) => x.name === 'code-review')).toMatchObject({ planned: false, why: 'catch bugs before the PR', uses: [{ args: 'high' }] })
+})
+
 test('taking altitude asks for roles and for titles that match the work', async ($, on) => {
   mock.clock(on)
   bottoms(on, [], new Map())
