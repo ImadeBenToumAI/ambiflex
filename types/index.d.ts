@@ -56,6 +56,8 @@ export type TreeNode = {
   role?: string
   /** Skills the plan picked for this node (why) and each time one ran on it (uses). A use with no planned entry shows as unplanned. */
   skills?: NodeSkill[]
+  /** The phase (1, 2, 3…) of the tree this node belongs to. */
+  phase?: number
   /** Who signs the work off once its checks pass: agent (checks only), one person, or two (money, legal). */
   risk?: 'agent' | 'one' | 'two'
   /** The commit the evidence was gathered on; files in scope or handoff that change after it make the proof stale. */
@@ -100,7 +102,10 @@ export type Cost = {
   rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[]
 }
 
-export type Tree = { version: 1; goal: string; nodes: TreeNode[]; auto: Auto; cost: Cost; reviews?: Review[] }
+/** A stage of the project with its own goal, released on its own: the tree progresses phase by phase. */
+export type Phase = { n: number; title: string; goal?: string; release?: string; releasedAt?: string }
+
+export type Tree = { version: 1; goal: string; nodes: TreeNode[]; auto: Auto; cost: Cost; reviews?: Review[]; phases?: Phase[]; activePhase?: number }
 
 /** One change a strategy review proposes; nothing applies until the user accepts it. */
 export type Proposal = {

@@ -2,6 +2,13 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.39.0
+
+- **Phases.** `tree_phases` cuts the plan into coherent stages. Each phase has a measurable goal and a release that ships it, and every node gets a `phase`. The method and the altitude review now split every sizeable plan this way, at the start or midway.
+- **Progress per phase.** The page's headline bar shows the active phase's own progress, with the whole tree's progress beside it. A strip shows every phase: its progress, the nodes left behind, and whether it was released. The node sheet names the node's phase.
+- **Skip and come back.** Auto mode works the active phase first. Next it takes the nodes skipped in earlier phases, then the later phases. Pinning a later phase (`active`) leaves the rest of the current one marked "left behind".
+- **A release per phase.** When the active phase has no open node left, Claude proposes its release (what ships, the checks with their actual output, its risk group) and waits for your approval. Once it has shipped, `tree_phases released: n` marks it released.
+
 ## 0.38.0
 
 - **Session → page.** A document that could not reach the page (page unreachable, no page yet, write refused) is now kept and written again as soon as the page answers. Before, it was lost until the next change, so a session's progress could stay missing from its page.

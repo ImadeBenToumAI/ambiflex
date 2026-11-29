@@ -1,5 +1,5 @@
-import type { Review, Tree } from '../types'
-import { DEFAULT_AUTO, DEFAULT_COST, addReview, decide, emptyTree, merge, upsert } from './tree'
+import type { Phase, Review, Tree } from '../types'
+import { DEFAULT_AUTO, DEFAULT_COST, addReview, applyPhases, decide, emptyTree, merge, upsert } from './tree'
 import type { NodeInput } from './tree'
 
 /**
@@ -13,6 +13,7 @@ export type Event =
   | { t: string; s: string; kind: 'auto'; on: boolean; maxTurns?: number; turns?: number; parallel?: number }
   | { t: string; s: string; kind: 'review'; review: Review }
   | { t: string; s: string; kind: 'decide'; review: string; ids: string[]; accept: boolean }
+  | { t: string; s: string; kind: 'phases'; phases?: Phase[]; active?: number; released?: number }
 
 export const LOG_FILE = '.ambiflex/log.jsonl'
 
@@ -93,6 +94,9 @@ export function replay(events: Event[]): Tree {
         break
       case 'decide':
         tree = decide(tree, e.review, e.ids, e.accept, e.t)
+        break
+      case 'phases':
+        tree = applyPhases(tree, e)
         break
     }
   }

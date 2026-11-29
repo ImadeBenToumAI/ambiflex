@@ -3,7 +3,8 @@ import { emptyLedger, noteCall, noteCompact, noteRequest, overhead, overheadLine
 import { isoWeek, weekUrl } from '../hooks/ping'
 
 import { parseActions } from '../hooks/local'
-import { iterate, runCost, silentRuns, parseTree, proofScore, blockers, addReview, decide, altitudeBrief, arrival, assumedRate, compactByDefault, autoTarget, autoBatch, calibration, expectedEnd, parseReport, prune, rankChildren, spread, costEstimate, current, depths, emptyTree, eta, merge, minutes, nextOpen, nodeRef, outline, progress, renderSvg, upsert, globRe, inScope, handoffLine, scopesOverlap, proofPaths, errorSignature, adviceAsk, slimForPage
+import { iterate, runCost, silentRuns, parseTree, proofScore, blockers, addReview, decide, altitudeBrief, arrival, assumedRate, compactByDefault, autoTarget, autoBatch, calibration, expectedEnd, parseReport, prune, rankChildren, spread, costEstimate, current, depths, emptyTree, eta, merge, minutes, nextOpen, nodeRef, outline, progress, renderSvg, upsert, globRe, inScope, handoffLine, scopesOverlap, proofPaths, errorSignature, adviceAsk, slimForPage,
+  applyPhases, activePhase, phaseProgress, readyOpen,
 } from '../hooks/tree'
 
 const T0 = '2026-10-18T00:00:00.000Z'
@@ -432,4 +433,26 @@ test('a tree too big for the page is sent lighter, step by step, and says so', (
   expect(light.slim?.fullBytes).toBe(JSON.stringify(snap).length)
   expect(light.nodes).toHaveLength(80)
   expect(light.nodes.every(n => n.id && n.title)).toBe(true)
+})
+
+test('phases: progress per phase, the active one worked first, what was skipped comes back before later phases', () => {
+  let t = emptyTree()
+  const add = (input: Record<string, unknown>) => { t = upsert(t, input as never, '2026-11-29T10:00:00Z').tree }
+  t = { ...t, goal: 'Ship' }
+  add({ id: 'a', title: 'A', lens: 'step', phase: 1 })
+  add({ id: 'b', title: 'B', lens: 'step', phase: 1 })
+  add({ id: 'c', title: 'C', lens: 'step', phase: 2 })
+  add({ id: 'd', title: 'D', lens: 'step', phase: 2 })
+  t = applyPhases(t, { t: '2026-11-29T10:00:00Z', phases: [{ n: 1, title: 'MVP', goal: 'pay by card' }, { n: 2, title: 'Scale' }] })
+  expect(activePhase(t)).toBe(1)
+  add({ id: 'a', status: 'done', verification: 'ok' })
+  expect(phaseProgress(t)[0]).toMatchObject({ n: 1, finished: 1, total: 2, pct: 50, active: true })
+  // b is skipped: phase 2 pinned, b is left behind and comes before the rest of phase 2 once phase 2's ready nodes are done.
+  t = applyPhases(t, { t: '2026-11-29T11:00:00Z', active: 2 })
+  expect(phaseProgress(t)[0]!.behind).toBe(1)
+  expect(readyOpen(t).map(n => n.id)).toEqual(['c', 'd', 'b'])
+  t = applyPhases(t, { t: '2026-11-29T12:00:00Z', active: 0, released: 1, phases: [{ n: 1, title: 'MVP v1' }] })
+  expect(t.phases![0]).toMatchObject({ title: 'MVP v1', goal: 'pay by card', releasedAt: '2026-11-29T12:00:00Z' })
+  expect(activePhase(t)).toBe(2)
+  expect(outline(t)).toContain('Phases: 1. MVP v1')
 })

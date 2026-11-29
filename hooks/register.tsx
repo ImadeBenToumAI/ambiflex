@@ -26,7 +26,7 @@ import {
   merge, autoTarget, autoBatch, proofPaths, slimForPage, errorSignature, adviceAsk, nextId, nodeRef, parseReport, prune, rankChildren, outline, parseTree, progress, renderSvg, compactByDefault, layoutRows, upsert,
   runCost,
   silentRuns,
-  addReview, decide, proofScore, blockers, altitudeBrief, handoffLine, inScope,
+  addReview, decide, proofScore, blockers, altitudeBrief, handoffLine, inScope, applyPhases, activePhase, phaseProgress,
 } from './tree'
 
 const PLUGIN = 'ambiflex'
@@ -214,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.38.0'
-export const WHATS_NEW = 'Sync both ways, and every project in the hub: what could not reach the page is written again as soon as it answers; a project with a tree and no page gets its page published; every project reports to the hub unless it left; page clicks find the session sooner (the watch is retried after 3 minutes, queued clicks run within 2).'
+export const VERSION = '0.39.0'
+export const WHATS_NEW = 'Phases: the plan is cut into stages, each with a measurable goal and a release (tree_phases). The page leads with the active phase progress and shows every phase, what was left behind, and what was released; auto mode works the active phase first and comes back to skipped nodes; a finished phase gets its release proposed.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -248,6 +248,7 @@ For every task, apply Felix Rieseberg's be-ambitious method and record your reas
 15. Long tasks: after each meaningful stage of a node, and before you stop, write its handoff (files, checks done, open questions, next action) with tree_upsert: a later session resumes from it. When tree_get shows a handoff on an unfinished node, continue from it; do not start the node over. A node's title and summary must say exactly what its work is: before working, check that the work in hand belongs to the node shown as current; if it does not, switch to (or create) the node it belongs to instead of logging it under an unrelated one, and when a node's work has drifted from its title, rename it and rewrite its summary so the title states the real outcome. Give each node a role (role field: product, fde or platform, down to the craft, e.g. product/engineering/backend) so people can filter the tree by what they do; left out, it is inferred from the scope. Give a node a scope (globs) when its writes should stay in known places: auto mode only runs nodes in parallel when their scopes are disjoint, and a node without one runs alone. Evidence is pinned to the commit it was gathered on; if another branch later changes those files, the node goes back to review (STALE PROOF in tree_get): re-run the reviewer. When the plugin says the same error came back twice, stop retrying the same fix and get advice first (the advisor if one is set, else an opus subagent that diagnoses and does not write code). Before setting a node done in auto mode, spawn the reviewer subagent (subagent_type "ambiflex:ambiflex-reviewer", no #id in its description) with the node's goal, its acceptance, the files to inspect and the claims to check; pass its table as evidence. Fix incorrect rows and re-review; a node with unresolved rows stays in review.
 16. Skills: when you present the plan, say for each node which skills you will use (the session's skill listing, and the advisor when one is set) and why, and store them with tree_upsert skills [{name, why}]. Use a skill only where it brings something; the page shows each node's planned skills, each real use, and the skills that ran unplanned.
 17. The five rules (the page's Rules panel checks them): steer less (plain instructions, no shouting); leave reversible steps to auto mode and ask before anything you cannot take back (pushing to production, deleting unsaved work, reading a key, sending to many people); give every step a definition of done and a check that passes or fails, and show the check's actual output; hand the work to a separate reviewer (ambiflex-reviewer), never review your own, and have a second agent confirm each bug a review reports before fixing it; give each step a risk (agent, one or two, from risk.md when there is one) and tell the user which group a finished job is in before asking for sign-off; act as the master session: one subagent per independent node, consult the advisor at the big decisions.
+18. Phases: split every plan of more than about eight steps into phases with tree_phases, each a coherent stage with a clear, measurable goal and a release that ships it (a version, a demo, a deploy), and give every node its phase. Work the active phase to its end before the next; a node that blocks the phase may be skipped to the next phase and come back after (the tree lists what was left behind). When the active phase is finished, propose its release to the user (what ships, the checks that prove it) and, once they approve and it ships, tree_phases released: n. When you take altitude, at the start or midway, re-cut the phases if the results call for it.
 Keep the tree readable: a title names the finding, not the topic, in up to 40 characters ("8 kHz costs 0.85 pt", not "Telephony audio"); put the one-line result in headline and long text in detail. tree_set_goal never replaces an existing goal unless you pass replace: true, which you do only when the user asked for a new goal.`
 
 const NODE_SCHEMA = {
@@ -289,6 +290,7 @@ const NODE_SCHEMA = {
       properties: { files: { type: 'array', items: { type: 'string' }, description: 'Files the work left (paths).' }, checks: { type: 'array', items: { type: 'string' }, description: 'Checks done, with their result.' }, open: { type: 'array', items: { type: 'string' }, description: 'Open questions.' }, next: { type: 'string', description: 'The next action.' } },
     },
     scope: { type: 'array', items: { type: 'string' }, description: 'Paths (globs from the project root, e.g. "src/auth/**", "docs/*.md") this node may write. While it is worked, Edit and Write outside them are refused. Empty array clears it.' },
+    phase: { type: 'number', description: 'The phase (1, 2, 3…, from tree_phases) this node belongs to. Every node gets one once the plan has phases.' },
     risk: { type: 'string', enum: RISKS, description: 'Review by risk, once the checks pass: agent (small changes such as docs, typos: checks are enough), one (users or customers see it: one person signs off), two (money or legal: two or more people). Follows risk.md when the project has one.' },
     skills: {
       type: 'array', description: 'The skills (Skill tool: a skill of the session listing, such as code-review, simplify, security-review, dataviz, or one in .claude/skills) this node will use, each with why: what it brings to this node. Recommend them when you present the plan. The plugin records each real use of a skill on the node in hand by itself. Empty array clears the planned ones (uses stay).',
@@ -448,7 +450,7 @@ async function save($: $, next: Tree) {
   if (guard.blocked) throw new Error(guard.warning)
   await update($, tree, () => next)
   // The snapshot names its project, so a page can tell whose tree it shows.
-  const snapshot = { ...next, project: await projectName($), pluginVersion: VERSION, proof: proofScore(next), blockers: blockers(next, new Date().toISOString()).slice(0, 12), routing: await routingMode($), routes: routes(next, await routingCap($)), topModel: TIERS[Math.max(0, await routingCap($))] ?? 'fable', calls: await callRows($).catch(() => []), ...(await rolesSnapshot($, next)), ...(await rulesSnapshot($, next).catch(() => ({}))), ...(guard.overhead ? { overhead: guard.overhead } : {}) }
+  const snapshot = { ...next, project: await projectName($), pluginVersion: VERSION, proof: proofScore(next), phaseProgress: phaseProgress(next), blockers: blockers(next, new Date().toISOString()).slice(0, 12), routing: await routingMode($), routes: routes(next, await routingCap($)), topModel: TIERS[Math.max(0, await routingCap($))] ?? 'fable', calls: await callRows($).catch(() => []), ...(await rolesSnapshot($, next)), ...(await rulesSnapshot($, next).catch(() => ({}))), ...(guard.overhead ? { overhead: guard.overhead } : {}) }
   await $.fs.write((await FILE($)), `${JSON.stringify(snapshot, null, 2)}\n`)
   // The page follows the tree by itself, and only this project's page (its record names the project).
   // pushDoc also keeps the local copy the local page reads, page or not.
@@ -497,6 +499,7 @@ function applyOn(t: Tree, e: Event): Tree {
     }
     case 'review': return addReview(t, e.review)
     case 'decide': return decide(t, e.review, e.ids, e.accept, e.t)
+    case 'phases': return applyPhases(t, e)
   }
 }
 
@@ -1459,6 +1462,14 @@ async function registerTools($: $) {
     ['tree_routing', 'Sets model routing for the project (what /ambiflex routing does): off (one model), suggest (show each node\'s model and effort), auto (run each node on it). Optionally caps the top model.', {
       type: 'object', properties: { mode: { type: 'string', enum: ['off', 'suggest', 'auto'] }, top: { type: 'string', enum: ['haiku', 'sonnet', 'opus', 'fable'], description: 'Highest model routing may use.' } }, required: ['mode'],
     }],
+    ['tree_phases', 'Splits the plan into phases, each a coherent stage with its own goal and a release that ships it, so progress is read phase by phase. Pass phases to create or update them (merged by n); active to pin the phase worked now (0 unpins: the first unreleased phase with open nodes); released to mark a phase shipped once the user approved its release.', {
+      type: 'object',
+      properties: {
+        phases: { type: 'array', items: { type: 'object', properties: { n: { type: 'number', description: '1, 2, 3…' }, title: { type: 'string', description: 'Up to 40 characters, the outcome: "Pay by card in FR", not "Phase 1".' }, goal: { type: 'string', description: 'What the phase proves, measurable.' }, release: { type: 'string', description: 'What ships at the end of the phase (a version, a demo, a deploy).' } }, required: ['n', 'title'] } },
+        active: { type: 'number' },
+        released: { type: 'number' },
+      },
+    }],
     ['tree_review_submit', 'Records a strategy review (from /ambiflex altitude): the diagnosis and the proposed changes. Nothing is applied: the user accepts or refuses each proposal.', {
       type: 'object',
       properties: {
@@ -1702,7 +1713,7 @@ async function altitudeRequest($: $): Promise<{ ask: string; text: string }> {
   const top = (await topModelOf($)) || 'fable'
   const brief = altitudeBrief(t, new Date().toISOString())
   const advisor = await advisorOf($)
-  const ask = advisor ? `[tree] Take altitude on this plan. Consult your advisor (${advisor}) with the brief below: ask it for a diagnosis and at most 12 proposals, as a JSON object {"diagnosis": "...", "proposals": [...]}, where each proposal is {"kind": "add"|"update"|"abandon", "node"?: id, "fields"?: {title, lens, parents, weight, seq, acceptance, judge, estimate, summary, status, verification, role}, "why": "...", "gain": proof points}. The same rules apply as for any altitude review: Altitude / Depth / Range, read the results not the plan, every change cites the result that calls for it, every added node carries a role and an acceptance criterion with its judge, flag nodes whose title no longer matches the work, apply nothing. Then call tree_review_submit with its diagnosis, by "advisor ${advisor}", and its proposals, tell me the diagnosis in at most 6 lines and the 3 proposals with the largest gain.
+  const ask = advisor ? `[tree] Take altitude on this plan. Consult your advisor (${advisor}) with the brief below: ask it for a diagnosis and at most 12 proposals, as a JSON object {"diagnosis": "...", "proposals": [...]}, where each proposal is {"kind": "add"|"update"|"abandon", "node"?: id, "fields"?: {title, lens, parents, weight, seq, acceptance, judge, estimate, summary, status, verification, role}, "why": "...", "gain": proof points}. The same rules apply as for any altitude review: Altitude / Depth / Range, read the results not the plan, every change cites the result that calls for it, every added node carries a role and an acceptance criterion with its judge, flag nodes whose title no longer matches the work, cut the plan into phases (each with a measurable goal and a release, returned as "phases": [{n, title, goal, release}], with "phase" in the fields of every add and update), apply nothing. Then, if it returned phases, record them with tree_phases (they only group the plan; the proposals still wait for the user). Then call tree_review_submit with its diagnosis, by "advisor ${advisor}", and its proposals, tell me the diagnosis in at most 6 lines and the 3 proposals with the largest gain.
 ROLES
 ${await rolesBrief($)}
 
@@ -1711,6 +1722,7 @@ ${brief}` : `[tree] Take altitude on this plan. Spawn ONE Agent (subagent_type "
 - Apply the be-ambitious method: Altitude (the durable outcome behind the goal), Depth (what the best expert would do, with which tools and which external judge), Range (which other disciplines).
 - Read the results, not the plan: which assumptions did the results refute, which tracks stall (several missed attempts, estimates far exceeded), what the goal needs that no node covers, which tracks have no measurable criterion.
 - Propose at most 12 changes, the ones that raise the proof the most: new nodes (each with an acceptance criterion and a judge), reordering (seq) and re-weighting, sharper or corrected criteria, tracks to abandon with the reason. Every change cites the result that calls for it and estimates its proof gain. Keep node titles under 40 characters, stating a finding or a target.
+- Cut the plan into phases (or re-cut them midway): coherent stages, each with a clear measurable goal and a release that ships it, so the user sees fast progress phase by phase. Give the phases in the JSON as "phases": [{n, title, goal, release}], and put "phase" in the fields of every add and update so each node lands in one.
 - Structure the plan along the role dimension: every node you add carries a role (a path from the taxonomy below), and say which role layer the plan under-covers or over-loads. Flag every node whose title or summary no longer matches the work its results show, with an "update" that renames it to the real outcome. Propose an "update" with a role for each existing node that has none.
 ROLES
 ${(await rolesBrief($))}
@@ -1781,6 +1793,19 @@ async function claimWatch($: $) {
   c.watchOk = /error|denied|refus|not found|cannot/i.test(text) && !/watching|registered|already/i.test(text) ? '' : new Date(now).toISOString()
   // Just got the watch: the page learns at once that clicks reach this session, and what waited in the queue is run.
   if (c.watchOk && !was) { await pushLive($, true).catch(() => undefined); (c as { drainAt?: number }).drainAt = 0 }
+}
+
+/** The active phase has no open node left and is not released: Claude proposes its release (once per phase per session). */
+async function phaseDone($: $) {
+  const c = await ctx($) as { phaseAsked?: number[]; blocked?: boolean }
+  if (c.blocked) return
+  const t = await read($, tree)
+  const p = phaseProgress(t).find(x => x.active)
+  if (!p || p.releasedAt || !p.total || p.open > 0 || (c.phaseAsked ??= []).includes(p.n)) return
+  c.phaseAsked.push(p.n)
+  const next = phaseProgress(t).find(x => x.n > p.n && !x.releasedAt)
+  $.ui.toast(`Phase ${p.n} "${p.title}" is finished: ready to release.`)
+  await handOver($, `[tree] Phase ${p.n} "${p.title}" has no open node left (${p.finished}/${p.total} finished)${p.goal ? `; its goal: ${p.goal}` : ''}. Propose its release to me: what ships${p.release ? ` (planned: ${p.release})` : ''}, the checks that prove the phase goal with their actual output, and its risk group. Do not publish, tag or deploy before I approve. Once it ships, call tree_phases released: ${p.n}${next ? `; the next phase is ${next.n} "${next.title}"` : ''}.`)
 }
 
 /**
@@ -2472,6 +2497,7 @@ ${outline(await read($, tree))}` }
     await claimWatch($).catch(() => undefined)
     if (!(await read($, tree)).auto.on) await stalePage($).catch(() => undefined)
     if (!(await read($, tree)).auto.on) await missingPage($).catch(() => undefined)
+    await phaseDone($).catch(() => undefined)
     await flushPending($).catch(() => undefined)
     if (!(await read($, tree)).auto.on) await drainQueue($).catch(() => undefined)
     await drainLocal($, true).catch(() => undefined)
@@ -2619,6 +2645,16 @@ ${outline(await read($, tree))}` }
   // rules apply to it like to any other command (a tree from elsewhere cannot run anything silently).
   on('tool.call', { tool: 'mcp__ambiflex__tree_altitude' }, async ($) => ({ result: (await altitudeRequest($)).ask.replace(/^\[tree\] /, '') }))
   on('tool.call', { tool: 'mcp__ambiflex__tree_routing' }, async ($, e) => { const r = e as unknown as { mode?: string; top?: string }; return { result: await setRouting($, r.mode, r.top) } })
+  on('tool.call', { tool: 'mcp__ambiflex__tree_phases' }, async ($, e) => {
+    const r = e as unknown as { phases?: { n: number; title: string; goal?: string; release?: string }[]; active?: number; released?: number }
+    const before = await read($, tree)
+    if (r.released !== undefined && !(before.phases ?? []).some(p => p.n === r.released) && !(r.phases ?? []).some(p => p.n === r.released)) return { result: `No phase ${r.released}. Nothing written.` }
+    const after = await commit($, { kind: 'phases', ...(Array.isArray(r.phases) ? { phases: r.phases as never } : {}), ...(typeof r.active === 'number' ? { active: r.active } : {}), ...(typeof r.released === 'number' ? { released: r.released } : {}) })
+    const pp = phaseProgress(after)
+    const unphased = after.nodes.filter(n => n.lens !== 'goal' && !n.phase && !['abandoned', 'moved'].includes(n.status))
+    return { result: `Phases: ${pp.map(p => `${p.active ? '▶ ' : ''}${p.n}. ${p.title} ${p.finished}/${p.total}${p.releasedAt ? ' released' : ''}`).join('; ')}.${unphased.length ? ` ${unphased.length} node(s) have no phase yet: give each one with tree_upsert {id, phase} (${unphased.slice(0, 12).map(n => n.id).join(', ')}${unphased.length > 12 ? ', …' : ''}).` : ''}` }
+  })
+
   on('tool.call', { tool: 'mcp__ambiflex__tree_review_submit' }, async ($, e) => {
     const raw = e as unknown as { diagnosis?: string; by?: string; proposals?: { kind?: string; node?: string; fields?: Record<string, unknown>; why?: string; gain?: number }[] }
     const t = await read($, tree)

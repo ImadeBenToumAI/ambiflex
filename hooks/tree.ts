@@ -1,4 +1,4 @@
-import type { Proposal, Review, Auto, Cost, Lens, Status, Tree, TreeNode } from '../types'
+import type { Phase, Proposal, Review, Auto, Cost, Lens, Status, Tree, TreeNode } from '../types'
 
 export const LENSES: Lens[] = ['goal', 'altitude', 'depth', 'range', 'step']
 export const STATUSES: Status[] = ['proposed', 'exploring', 'review', 'blocked', 'done', 'validated', 'merged', 'abandoned', 'moved']
@@ -65,6 +65,8 @@ export function parseTree(text: string | undefined): Tree {
       auto: { ...DEFAULT_AUTO, ...(raw.auto ?? {}) },
       cost: { ...DEFAULT_COST, ...(raw.cost ?? {}) },
       ...(Array.isArray(raw.reviews) && raw.reviews.length ? { reviews: raw.reviews } : {}),
+      ...(Array.isArray(raw.phases) && raw.phases.length ? { phases: raw.phases } : {}),
+      ...(typeof raw.activePhase === 'number' ? { activePhase: raw.activePhase } : {}),
     }
   } catch {
     return emptyTree()
@@ -211,6 +213,50 @@ export function progress(tree: Tree): { total: number; finished: number; explori
   return { total: live.length, finished, exploring, review, blocked, closed, pct: all ? Math.round((done / all) * 100) : 0 }
 }
 
+/**
+ * Phases: the plan split into stages, each with its own goal and release. Phases are merged by number
+ * (a later write updates a phase's title, goal or release and keeps the others); active pins the phase
+ * worked now; released stamps a phase as shipped.
+ */
+export function applyPhases(tree: Tree, e: { t: string; phases?: Phase[]; active?: number; released?: number }): Tree {
+  const byN = new Map((tree.phases ?? []).map(p => [p.n, p]))
+  for (const p of e.phases ?? []) {
+    const n = Math.round(Number(p.n))
+    if (!(n >= 1)) continue
+    byN.set(n, { ...byN.get(n), ...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)), n, title: clip(String(p.title ?? byN.get(n)?.title ?? `Phase ${n}`), 60) } as Phase)
+  }
+  if (e.released && byN.has(e.released)) byN.set(e.released, { ...byN.get(e.released)!, releasedAt: e.t })
+  const phases = [...byN.values()].sort((a, b) => a.n - b.n)
+  const active = e.active !== undefined ? (e.active > 0 ? Math.round(e.active) : undefined) : tree.activePhase
+  const { activePhase: _drop, ...rest } = tree
+  return { ...rest, ...(phases.length ? { phases } : {}), ...(active ? { activePhase: active } : {}) }
+}
+
+const openNode = (n: TreeNode) => n.lens !== 'goal' && !FINISHED.includes(n.status) && !CLOSED.includes(n.status)
+
+/** The phase worked now: the one pinned, else the first not released that still has open nodes, else the first not released. */
+export function activePhase(tree: Tree): number | undefined {
+  const ps = tree.phases ?? []
+  if (!ps.length) return undefined
+  if (tree.activePhase && ps.some(p => p.n === tree.activePhase)) return tree.activePhase
+  return (ps.find(p => !p.releasedAt && tree.nodes.some(n => n.phase === p.n && openNode(n))) ?? ps.find(p => !p.releasedAt) ?? ps[ps.length - 1])!.n
+}
+
+export type PhaseProgress = { n: number; title: string; goal?: string; release?: string; releasedAt?: string; total: number; finished: number; open: number; pct: number; active: boolean; behind: number }
+
+/** Each phase's own progress (weighted like the tree's), and the open nodes left behind in phases before the active one. */
+export function phaseProgress(tree: Tree): PhaseProgress[] {
+  const a = activePhase(tree)
+  return (tree.phases ?? []).map(p => {
+    const live = tree.nodes.filter(n => n.phase === p.n && n.lens !== 'goal' && !CLOSED.includes(n.status))
+    const w = (n: TreeNode) => n.weight ?? 1
+    const all = live.reduce((s, n) => s + w(n), 0)
+    const done = live.filter(n => FINISHED.includes(n.status)).reduce((s, n) => s + w(n), 0)
+    const open = live.filter(openNode).length
+    return { n: p.n, title: p.title, ...(p.goal ? { goal: p.goal } : {}), ...(p.release ? { release: p.release } : {}), ...(p.releasedAt ? { releasedAt: p.releasedAt } : {}), total: live.length, finished: live.length - open, open, pct: all ? Math.round(done / all * 100) : 0, active: p.n === a, behind: a !== undefined && p.n < a ? open : 0 }
+  })
+}
+
 /** Current node: needs review first, then the latest exploring one, then the next proposed one. */
 export function current(tree: Tree): TreeNode | undefined {
   const byTime = [...tree.nodes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -237,12 +283,17 @@ export function readyOpen(tree: Tree): TreeNode[] {
   const stepsBefore = (n: TreeNode) => n.seq === undefined ? [] : tree.nodes.filter(o => o.id !== n.id && o.seq !== undefined && o.seq < n.seq! && (o.parents[0] ?? '') === (n.parents[0] ?? ''))
   const candidates = tree.nodes.filter(n => n.status === 'proposed' && n.lens !== 'goal' && n.parents.every(settled) && stepsBefore(n).every(o => settled(o.id)))
   const d = depths(tree)
-  return candidates.sort((a, b) => (a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER) || a.createdAt.localeCompare(b.createdAt) || (d.get(a.id) ?? 0) - (d.get(b.id) ?? 0))
+  // With phases: the active phase first, then what was skipped in earlier phases, then later phases.
+  const ap = activePhase(tree)
+  const rank = (n: TreeNode) => ap === undefined || n.phase === undefined || n.phase === ap ? 0 : n.phase < ap ? 1 : 2
+  return candidates.sort((a, b) => rank(a) - rank(b) || (a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER) || a.createdAt.localeCompare(b.createdAt) || (d.get(a.id) ?? 0) - (d.get(b.id) ?? 0))
 }
 
 /** What auto mode works on next: a non-goal node already being explored (resume it), else the next open one. */
 export function autoTarget(tree: Tree): TreeNode | undefined {
-  return tree.nodes.find(n => n.status === 'exploring' && n.lens !== 'goal') ?? nextOpen(tree)
+  const ap = activePhase(tree)
+  const exploring = tree.nodes.filter(n => n.status === 'exploring' && n.lens !== 'goal')
+  return exploring.find(n => ap === undefined || n.phase === undefined || n.phase === ap) ?? exploring[0] ?? nextOpen(tree)
 }
 
 /**
@@ -569,6 +620,7 @@ export function outline(tree: Tree): string {
     + (n.iterations?.length ? ` ↻${n.iterations.length} (last: ${n.iterations[n.iterations.length - 1].passed ? 'passed' : 'not yet'}, ${cut(n.iterations[n.iterations.length - 1].result, 60)})` : '')
     + (n.role ? ` role: ${n.role}` : '')
     + (n.risk ? ` risk: ${n.risk}` : '')
+    + (n.phase ? ` phase ${n.phase}` : '')
     + (n.skills?.length ? ` skills: ${n.skills.map(k => `${k.name}${k.uses?.length ? ` (used ${k.uses.length}×)` : k.planned === false ? '' : ' (planned)'}`).join(', ')}` : '')
     + (n.scope?.length ? ` scope: ${n.scope.slice(0, 4).join(', ')}` : '')
     + (n.evidence?.length ? ` evidence: ${n.evidence.filter(x => x.verdict === 'confirmed').length}/${n.evidence.length} confirmed` : '')
@@ -583,6 +635,7 @@ export function outline(tree: Tree): string {
     + `\nExpected end: ${endLabel(tree, new Date(tree.nodes.reduce((m, n) => (n.updatedAt > m ? n.updatedAt : m), '') || Date.now()))}`
     + `\nCost: $${tree.cost.spentUsd.toFixed(2)} spent on this plan ($${tree.cost.sessionUsd.toFixed(2)} this session), est. $${tree.cost.estimateUsd.toFixed(2)} to finish at $${tree.cost.ratePerHour.toFixed(2)}/h${tree.cost.assumedRate ? ' (assumed for ' + (tree.cost.model || 'this model') + ', measured after the first turns)' : ' (measured)'}`
     + (tree.cost.rateLimits.length ? `; limits: ${tree.cost.rateLimits.map(r => `${r.kind} ${r.percentUsed}%`).join(', ')}` : '')
+    + (tree.phases?.length ? `\nPhases: ${phaseProgress(tree).map(p => `${p.active ? '▶ ' : ''}${p.n}. ${cut(p.title, 40)} ${p.finished}/${p.total} (${p.pct}%)${p.releasedAt ? ' released' : ''}${p.behind ? `, ${p.behind} left behind` : ''}${p.goal ? ` — ${cut(p.goal, 100)}` : ''}`).join('; ')}` : '\nPhases: none yet (split the plan with tree_phases)')
     + `\n${auto}\n${lines.join('\n')}`
 }
 
