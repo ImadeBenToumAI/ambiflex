@@ -58,6 +58,8 @@ export type TreeNode = {
   skills?: NodeSkill[]
   /** The phase (1, 2, 3…) of the tree this node belongs to. */
   phase?: number
+  /** Where the node sits in its release's loop: build, verify, ship (to production) or operate (run it, watch it, learn). */
+  stage?: 'build' | 'verify' | 'ship' | 'operate'
   /** Who signs the work off once its checks pass: agent (checks only), one person, or two (money, legal). */
   risk?: 'agent' | 'one' | 'two'
   /** The commit the evidence was gathered on; files in scope or handoff that change after it make the proof stale. */

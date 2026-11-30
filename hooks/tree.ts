@@ -242,7 +242,9 @@ export function activePhase(tree: Tree): number | undefined {
   return (ps.find(p => !p.releasedAt && tree.nodes.some(n => n.phase === p.n && openNode(n))) ?? ps.find(p => !p.releasedAt) ?? ps[ps.length - 1])!.n
 }
 
-export type PhaseProgress = { n: number; title: string; goal?: string; release?: string; releasedAt?: string; total: number; finished: number; open: number; pct: number; active: boolean; behind: number }
+export const STAGES = ['build', 'verify', 'ship', 'operate'] as const
+export type StageCount = { total: number; finished: number }
+export type PhaseProgress = { n: number; title: string; goal?: string; release?: string; releasedAt?: string; total: number; finished: number; open: number; pct: number; active: boolean; behind: number; stages: Record<(typeof STAGES)[number], StageCount>; missing: string[] }
 
 /** Each phase's own progress (weighted like the tree's), and the open nodes left behind in phases before the active one. */
 export function phaseProgress(tree: Tree): PhaseProgress[] {
@@ -253,7 +255,10 @@ export function phaseProgress(tree: Tree): PhaseProgress[] {
     const all = live.reduce((s, n) => s + w(n), 0)
     const done = live.filter(n => FINISHED.includes(n.status)).reduce((s, n) => s + w(n), 0)
     const open = live.filter(openNode).length
-    return { n: p.n, title: p.title, ...(p.goal ? { goal: p.goal } : {}), ...(p.release ? { release: p.release } : {}), ...(p.releasedAt ? { releasedAt: p.releasedAt } : {}), total: live.length, finished: live.length - open, open, pct: all ? Math.round(done / all * 100) : 0, active: p.n === a, behind: a !== undefined && p.n < a ? open : 0 }
+    // A release is a whole loop: built, verified, shipped to production and operated. A stage with no node is missing.
+    const stages = Object.fromEntries(STAGES.map(st => { const xs = live.filter(n => n.stage === st); return [st, { total: xs.length, finished: xs.filter(n => FINISHED.includes(n.status)).length }] })) as PhaseProgress['stages']
+    const missing = live.length ? STAGES.filter(st => !stages[st].total) : []
+    return { n: p.n, title: p.title, ...(p.goal ? { goal: p.goal } : {}), ...(p.release ? { release: p.release } : {}), ...(p.releasedAt ? { releasedAt: p.releasedAt } : {}), total: live.length, finished: live.length - open, open, pct: all ? Math.round(done / all * 100) : 0, active: p.n === a, behind: a !== undefined && p.n < a ? open : 0, stages, missing }
   })
 }
 
@@ -620,7 +625,8 @@ export function outline(tree: Tree): string {
     + (n.iterations?.length ? ` ↻${n.iterations.length} (last: ${n.iterations[n.iterations.length - 1].passed ? 'passed' : 'not yet'}, ${cut(n.iterations[n.iterations.length - 1].result, 60)})` : '')
     + (n.role ? ` role: ${n.role}` : '')
     + (n.risk ? ` risk: ${n.risk}` : '')
-    + (n.phase ? ` phase ${n.phase}` : '')
+    + (n.phase ? ` release ${n.phase}` : '')
+    + (n.stage ? ` stage ${n.stage}` : '')
     + (n.skills?.length ? ` skills: ${n.skills.map(k => `${k.name}${k.uses?.length ? ` (used ${k.uses.length}×)` : k.planned === false ? '' : ' (planned)'}`).join(', ')}` : '')
     + (n.scope?.length ? ` scope: ${n.scope.slice(0, 4).join(', ')}` : '')
     + (n.evidence?.length ? ` evidence: ${n.evidence.filter(x => x.verdict === 'confirmed').length}/${n.evidence.length} confirmed` : '')
@@ -635,7 +641,7 @@ export function outline(tree: Tree): string {
     + `\nExpected end: ${endLabel(tree, new Date(tree.nodes.reduce((m, n) => (n.updatedAt > m ? n.updatedAt : m), '') || Date.now()))}`
     + `\nCost: $${tree.cost.spentUsd.toFixed(2)} spent on this plan ($${tree.cost.sessionUsd.toFixed(2)} this session), est. $${tree.cost.estimateUsd.toFixed(2)} to finish at $${tree.cost.ratePerHour.toFixed(2)}/h${tree.cost.assumedRate ? ' (assumed for ' + (tree.cost.model || 'this model') + ', measured after the first turns)' : ' (measured)'}`
     + (tree.cost.rateLimits.length ? `; limits: ${tree.cost.rateLimits.map(r => `${r.kind} ${r.percentUsed}%`).join(', ')}` : '')
-    + (tree.phases?.length ? `\nPhases: ${phaseProgress(tree).map(p => `${p.active ? '▶ ' : ''}${p.n}. ${cut(p.title, 40)} ${p.finished}/${p.total} (${p.pct}%)${p.releasedAt ? ' released' : ''}${p.behind ? `, ${p.behind} left behind` : ''}${p.goal ? ` — ${cut(p.goal, 100)}` : ''}`).join('; ')}` : '\nPhases: none yet (split the plan with tree_phases)')
+    + (tree.phases?.length ? `\nReleases: ${phaseProgress(tree).map(p => `${p.active ? '▶ ' : ''}R${p.n} ${cut(p.title, 40)} ${p.finished}/${p.total} (${p.pct}%)${p.releasedAt ? ' released' : ''}${p.behind ? `, ${p.behind} left behind` : ''}${p.missing.length ? `, NO ${p.missing.join('/')} step` : ''}${p.goal ? ` — ${cut(p.goal, 100)}` : ''}`).join('; ')}` : '\nReleases: none yet (cut the plan into release cycles with tree_phases)')
     + `\n${auto}\n${lines.join('\n')}`
 }
 

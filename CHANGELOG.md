@@ -2,6 +2,14 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.40.0
+
+- **Releases replace sequential phases.** The plan is no longer worked phase 1, then 2, then 3, before reaching production. It is cut into release cycles (R1, R2…), and each release goes all the way: build, verify, ship to production, operate.
+- **R1 is the smallest slice worth running in production.** What operating it teaches (incidents, metrics, feedback) becomes the goal of R2, and so on: a closed improvement loop.
+- **A stage per node.** Every node gets a `stage` (build, verify, ship, operate). `tree_phases` flags a release that has no ship or operate step: it is not a full loop yet.
+- **On the page.** Each release card shows its four stages as small bars. A missing stage is dashed and named ("no ship/operate"). The node sheet shows the node's release and stage.
+- **Ship, then start the next cycle.** When a release has no open node left, Claude proposes shipping it and waits for your approval. Once it runs in production, Claude opens the next cycle from what operating it showed.
+
 ## 0.39.0
 
 - **Phases.** `tree_phases` cuts the plan into coherent stages. Each phase has a measurable goal and a release that ships it, and every node gets a `phase`. The method and the altitude review now split every sizeable plan this way, at the start or midway.
