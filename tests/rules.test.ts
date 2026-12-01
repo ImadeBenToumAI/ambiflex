@@ -23,5 +23,8 @@ test('the five rules read settings, instructions and the tree', () => {
   expect(by(bare, 'cloud').ok).toBe(false)
   const full = checkRules({ settings: [{ sandbox: { enabled: true }, autoMode: { environment: ['deploy repo acme/deploy'] }, permissions: { deny: ['Read(~/.ssh/**)'] }, hooks: { PostToolUse: [{}], Stop: [{}] } }], projectSettings: { permissions: { deny: ['Read(./.env)'] } }, workflows: [{ name: 'ci.yml', text: 'on: pull_request\n# claude autofix' }], gitignore: 'node_modules\n.env\n', instructions: [{ path: 'CLAUDE.md', text: 'Tech stack: React and Node.\nsrc/legacy stays: the mobile apps call it.' }], riskFile: true, tree: tree([]) })
   for (const id of ['auto-trust', 'sandbox', 'hooks', 'ci', 'cloud']) expect(by(full, id).ok).toBe(true)
+  expect(by(full, 'security').ok).toBe(false)
+  const sec = checkRules({ settings: [], workflows: [{ name: 'claude-security.yml', text: 'on:\n  pull_request:\njobs:\n  claude-security:\n    steps:\n      - uses: anthropics/claude-plugins-official/plugins/claude-security@d0d5142\n        with:\n          fail_on: high' }], instructions: [], riskFile: false, tree: tree([]) })
+  expect(by(sec, 'security').ok).toBe(true)
   expect(by(full, 'discoverable').ok).toBe(false)
 })

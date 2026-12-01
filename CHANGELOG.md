@@ -2,6 +2,12 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.41.0
+
+- **Claude Security in the Rules panel.** A new row checks that the Claude Security plugin reviews every pull request as a GitHub Action and can block the merge (`fail_on` is not `never`).
+- **One click to set it up.** "Ask Claude to fix" installs the plugin and writes `.github/workflows/claude-security.yml`, pinned to a commit, with `model: opus` to keep the cost down, `fail_on: high` and a workspace-scoped API key. It then asks you to make the `claude-security` check required.
+- **Risky code steps are scanned before they are done.** A code step with risk `one` or `two` runs `/claude-security` (scan changes) before it is done. It stays in review while a HIGH or CRITICAL finding is open, and each finding (severity, CWE, file:line) is recorded in its evidence.
+
 ## 0.40.0
 
 - **Releases replace sequential phases.** The plan is no longer worked phase 1, then 2, then 3, before reaching production. It is cut into release cycles (R1, R2…), and each release goes all the way: build, verify, ship to production, operate.
