@@ -105,7 +105,7 @@ export type Cost = {
 }
 
 /** A stage of the project with its own goal, released on its own: the tree progresses phase by phase. */
-export type Phase = { n: number; title: string; goal?: string; release?: string; releasedAt?: string; /** What operating this release taught: the input of the next one. */ lesson?: string }
+export type Phase = { n: number; title: string; goal?: string; release?: string; releasedAt?: string; /** What operating this release taught: the input of the next one. */ lesson?: string; /** The objective of each stage within this release. */ stageGoals?: { build?: string; verify?: string; ship?: string; operate?: string } }
 
 export type Tree = { version: 1; goal: string; nodes: TreeNode[]; auto: Auto; cost: Cost; reviews?: Review[]; phases?: Phase[]; activePhase?: number }
 

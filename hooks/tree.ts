@@ -244,7 +244,7 @@ export function activePhase(tree: Tree): number | undefined {
 
 export const STAGES = ['build', 'verify', 'ship', 'operate'] as const
 export type StageCount = { total: number; finished: number }
-export type PhaseProgress = { n: number; title: string; goal?: string; release?: string; releasedAt?: string; lesson?: string; total: number; finished: number; open: number; pct: number; active: boolean; behind: number; stages: Record<(typeof STAGES)[number], StageCount>; missing: string[] }
+export type PhaseProgress = { n: number; title: string; goal?: string; release?: string; releasedAt?: string; lesson?: string; stageGoals?: Phase['stageGoals']; total: number; finished: number; open: number; pct: number; active: boolean; behind: number; stages: Record<(typeof STAGES)[number], StageCount>; missing: string[] }
 
 /** Each phase's own progress (weighted like the tree's), and the open nodes left behind in phases before the active one. */
 export function phaseProgress(tree: Tree): PhaseProgress[] {
@@ -258,7 +258,7 @@ export function phaseProgress(tree: Tree): PhaseProgress[] {
     // A release is a whole loop: built, verified, shipped to production and operated. A stage with no node is missing.
     const stages = Object.fromEntries(STAGES.map(st => { const xs = live.filter(n => n.stage === st); return [st, { total: xs.length, finished: xs.filter(n => FINISHED.includes(n.status)).length }] })) as PhaseProgress['stages']
     const missing = live.length ? STAGES.filter(st => !stages[st].total) : []
-    return { n: p.n, title: p.title, ...(p.goal ? { goal: p.goal } : {}), ...(p.release ? { release: p.release } : {}), ...(p.releasedAt ? { releasedAt: p.releasedAt } : {}), ...(p.lesson ? { lesson: p.lesson } : {}), total: live.length, finished: live.length - open, open, pct: all ? Math.round(done / all * 100) : 0, active: p.n === a, behind: a !== undefined && p.n < a ? open : 0, stages, missing }
+    return { n: p.n, title: p.title, ...(p.goal ? { goal: p.goal } : {}), ...(p.release ? { release: p.release } : {}), ...(p.releasedAt ? { releasedAt: p.releasedAt } : {}), ...(p.lesson ? { lesson: p.lesson } : {}), ...(p.stageGoals ? { stageGoals: p.stageGoals } : {}), total: live.length, finished: live.length - open, open, pct: all ? Math.round(done / all * 100) : 0, active: p.n === a, behind: a !== undefined && p.n < a ? open : 0, stages, missing }
   })
 }
 

@@ -2,6 +2,12 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.43.0
+
+- **Cycles view (replaces the spiral).** Each release is now one full circle, drawn from the inside out: R1 in the centre, R2 around it, and so on. A plan with a single iteration draws a single circle.
+- **Reading a circle.** Its four quarters are the stages (build, verify, ship, operate), filled as their steps finish. An arrow carries each release's lesson to the next circle.
+- **An objective per stage.** Each release takes `stageGoals`, the objective of each of its stages. They show on hover, in the side panel and in the step list of each quarter.
+
 ## 0.42.0
 
 - **Spiral view.** A new **Spiral** tab on the page draws each release as one turn of a spiral. Each quarter of a turn is a stage: build, verify, ship, operate. It fills in as that stage's steps finish.
