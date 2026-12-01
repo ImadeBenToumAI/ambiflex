@@ -2,6 +2,16 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.42.0
+
+- **Spiral view.** A new **Spiral** tab on the page draws each release as one turn of a spiral. Each quarter of a turn is a stage: build, verify, ship, operate. It fills in as that stage's steps finish.
+- **What the spiral shows:**
+  - a stage with no step is dashed;
+  - a marker shows where the active release stands;
+  - a dashed green arrow carries each release's lesson into the next turn.
+- **Click a quarter** to list that stage's steps, and click a step to open it.
+- **A lesson per release.** `tree_phases` takes a `lesson` per release: what operating it taught. Claude records it when a release ships, and it becomes the next release's goal.
+
 ## 0.41.0
 
 - **Claude Security in the Rules panel.** A new row checks that the Claude Security plugin reviews every pull request as a GitHub Action and can block the merge (`fail_on` is not `never`).

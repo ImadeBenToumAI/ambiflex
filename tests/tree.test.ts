@@ -454,6 +454,8 @@ test('phases: progress per phase, the active one worked first, what was skipped 
   t = applyPhases(t, { t: '2026-11-29T12:00:00Z', active: 0, released: 1, phases: [{ n: 1, title: 'MVP v1' }] })
   expect(t.phases![0]).toMatchObject({ title: 'MVP v1', goal: 'pay by card', releasedAt: '2026-11-29T12:00:00Z' })
   expect(activePhase(t)).toBe(2)
+  t = applyPhases(t, { t: '2026-11-29T12:30:00Z', phases: [{ n: 1, title: 'MVP v1', lesson: 'one region down = outage' } as never] })
+  expect(phaseProgress(t)[0]).toMatchObject({ lesson: 'one region down = outage', goal: 'pay by card' })
   expect(outline(t)).toContain('Releases: R1 MVP v1')
   expect(phaseProgress(t)[1]!.missing).toEqual(['build', 'verify', 'ship', 'operate'])
   add({ id: 'c', stage: 'build' }); add({ id: 'd', stage: 'ship' })
