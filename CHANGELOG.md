@@ -2,6 +2,20 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.44.0
+
+- **Releases must be loops.** Some releases never ship to production and are never operated: phases in disguise, such as "Ready to shift", then "Shift and cut over", then "Prove it in production". These are now flagged as a wrong cut, in three places:
+  - in `tree_get` and `tree_phases`, for Claude;
+  - in a red banner on the page, with an "Ask Claude to re-cut" button (Claude shows you the new cut before writing it);
+  - in method rule 18.
+- **Stages guessed from the words.** A node with no stage gets one from its title and summary:
+  - probe, SLO, alert or monitor → operate;
+  - deploy, cut over, prod or canary → ship;
+  - test, drill or rehearsal → verify;
+  - anything else → build.
+
+  The Cycles circles now fill on existing trees, and the stages that were guessed are counted apart.
+
 ## 0.43.0
 
 - **Cycles view (replaces the spiral).** Each release is now one full circle, drawn from the inside out: R1 in the centre, R2 around it, and so on. A plan with a single iteration draws a single circle.

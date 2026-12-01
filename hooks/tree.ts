@@ -243,8 +243,21 @@ export function activePhase(tree: Tree): number | undefined {
 }
 
 export const STAGES = ['build', 'verify', 'ship', 'operate'] as const
-export type StageCount = { total: number; finished: number }
-export type PhaseProgress = { n: number; title: string; goal?: string; release?: string; releasedAt?: string; lesson?: string; stageGoals?: Phase['stageGoals']; total: number; finished: number; open: number; pct: number; active: boolean; behind: number; stages: Record<(typeof STAGES)[number], StageCount>; missing: string[] }
+export type StageCount = { total: number; finished: number; guessed?: number }
+
+/**
+ * A node's stage in its release loop: the one set, else guessed from its words (deploy, cut over, prod → ship;
+ * probe, SLO, alert, monitor, on-call → operate; test, drill, rehearsal, review → verify; anything else → build).
+ */
+export function stageOf(n: TreeNode): { stage: (typeof STAGES)[number]; guessed: boolean } {
+  if (n.stage && (STAGES as readonly string[]).includes(n.stage)) return { stage: n.stage, guessed: false }
+  const t = `${n.title} ${n.headline ?? ''} ${n.summary ?? ''}`.toLowerCase()
+  if (/\b(probe|slo|sla|alert|monitor|observ|on-?call|incident|runbook|operate|dashboard|metering|uptime|availability)/.test(t)) return { stage: 'operate', guessed: true }
+  if (/\b(deploy|release|ship|cut ?over|go-?live|launch|rollout|roll out|production|prod\b|canary|shift|migrat)/.test(t)) return { stage: 'ship', guessed: true }
+  if (/\b(test|verify|verif|drill|rehears|review|audit|benchmark|validat|proof|prove|check)/.test(t)) return { stage: 'verify', guessed: true }
+  return { stage: 'build', guessed: true }
+}
+export type PhaseProgress = { loop: boolean; n: number; title: string; goal?: string; release?: string; releasedAt?: string; lesson?: string; stageGoals?: Phase['stageGoals']; total: number; finished: number; open: number; pct: number; active: boolean; behind: number; stages: Record<(typeof STAGES)[number], StageCount>; missing: string[] }
 
 /** Each phase's own progress (weighted like the tree's), and the open nodes left behind in phases before the active one. */
 export function phaseProgress(tree: Tree): PhaseProgress[] {
@@ -256,9 +269,9 @@ export function phaseProgress(tree: Tree): PhaseProgress[] {
     const done = live.filter(n => FINISHED.includes(n.status)).reduce((s, n) => s + w(n), 0)
     const open = live.filter(openNode).length
     // A release is a whole loop: built, verified, shipped to production and operated. A stage with no node is missing.
-    const stages = Object.fromEntries(STAGES.map(st => { const xs = live.filter(n => n.stage === st); return [st, { total: xs.length, finished: xs.filter(n => FINISHED.includes(n.status)).length }] })) as PhaseProgress['stages']
+    const stages = Object.fromEntries(STAGES.map(st => { const xs = live.filter(n => stageOf(n).stage === st); return [st, { total: xs.length, finished: xs.filter(n => FINISHED.includes(n.status)).length, guessed: xs.filter(n => stageOf(n).guessed).length }] })) as PhaseProgress['stages']
     const missing = live.length ? STAGES.filter(st => !stages[st].total) : []
-    return { n: p.n, title: p.title, ...(p.goal ? { goal: p.goal } : {}), ...(p.release ? { release: p.release } : {}), ...(p.releasedAt ? { releasedAt: p.releasedAt } : {}), ...(p.lesson ? { lesson: p.lesson } : {}), ...(p.stageGoals ? { stageGoals: p.stageGoals } : {}), total: live.length, finished: live.length - open, open, pct: all ? Math.round(done / all * 100) : 0, active: p.n === a, behind: a !== undefined && p.n < a ? open : 0, stages, missing }
+    return { n: p.n, title: p.title, ...(p.goal ? { goal: p.goal } : {}), ...(p.release ? { release: p.release } : {}), ...(p.releasedAt ? { releasedAt: p.releasedAt } : {}), ...(p.lesson ? { lesson: p.lesson } : {}), ...(p.stageGoals ? { stageGoals: p.stageGoals } : {}), total: live.length, finished: live.length - open, open, pct: all ? Math.round(done / all * 100) : 0, active: p.n === a, behind: a !== undefined && p.n < a ? open : 0, stages, missing, loop: !live.length || (!!stages.ship.total && !!stages.operate.total) }
   })
 }
 
@@ -641,7 +654,7 @@ export function outline(tree: Tree): string {
     + `\nExpected end: ${endLabel(tree, new Date(tree.nodes.reduce((m, n) => (n.updatedAt > m ? n.updatedAt : m), '') || Date.now()))}`
     + `\nCost: $${tree.cost.spentUsd.toFixed(2)} spent on this plan ($${tree.cost.sessionUsd.toFixed(2)} this session), est. $${tree.cost.estimateUsd.toFixed(2)} to finish at $${tree.cost.ratePerHour.toFixed(2)}/h${tree.cost.assumedRate ? ' (assumed for ' + (tree.cost.model || 'this model') + ', measured after the first turns)' : ' (measured)'}`
     + (tree.cost.rateLimits.length ? `; limits: ${tree.cost.rateLimits.map(r => `${r.kind} ${r.percentUsed}%`).join(', ')}` : '')
-    + (tree.phases?.length ? `\nReleases: ${phaseProgress(tree).map(p => `${p.active ? '▶ ' : ''}R${p.n} ${cut(p.title, 40)} ${p.finished}/${p.total} (${p.pct}%)${p.releasedAt ? ' released' : ''}${p.behind ? `, ${p.behind} left behind` : ''}${p.missing.length ? `, NO ${p.missing.join('/')} step` : ''}${p.goal ? ` — ${cut(p.goal, 100)}` : ''}`).join('; ')}` : '\nReleases: none yet (cut the plan into release cycles with tree_phases)')
+    + (tree.phases?.length ? `\nReleases: ${phaseProgress(tree).map(p => `${p.active ? '▶ ' : ''}R${p.n} ${cut(p.title, 40)} ${p.finished}/${p.total} (${p.pct}%)${p.releasedAt ? ' released' : ''}${p.behind ? `, ${p.behind} left behind` : ''}${p.missing.length ? `, NO ${p.missing.join('/')} step` : ''}${!p.loop && !p.releasedAt ? ' — NOT A LOOP: never reaches production and operation; re-cut so every release ships and is operated' : ''}${p.goal ? ` — ${cut(p.goal, 100)}` : ''}`).join('; ')}` : '\nReleases: none yet (cut the plan into release cycles with tree_phases)')
     + `\n${auto}\n${lines.join('\n')}`
 }
 

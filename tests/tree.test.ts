@@ -4,7 +4,7 @@ import { isoWeek, weekUrl } from '../hooks/ping'
 
 import { parseActions } from '../hooks/local'
 import { iterate, runCost, silentRuns, parseTree, proofScore, blockers, addReview, decide, altitudeBrief, arrival, assumedRate, compactByDefault, autoTarget, autoBatch, calibration, expectedEnd, parseReport, prune, rankChildren, spread, costEstimate, current, depths, emptyTree, eta, merge, minutes, nextOpen, nodeRef, outline, progress, renderSvg, upsert, globRe, inScope, handoffLine, scopesOverlap, proofPaths, errorSignature, adviceAsk, slimForPage,
-  applyPhases, activePhase, phaseProgress, readyOpen,
+  applyPhases, activePhase, phaseProgress, readyOpen, stageOf,
 } from '../hooks/tree'
 
 const T0 = '2026-10-18T00:00:00.000Z'
@@ -457,7 +457,12 @@ test('phases: progress per phase, the active one worked first, what was skipped 
   t = applyPhases(t, { t: '2026-11-29T12:30:00Z', phases: [{ n: 1, title: 'MVP v1', lesson: 'one region down = outage', stageGoals: { ship: 'live in FR' } } as never] })
   expect(phaseProgress(t)[0]).toMatchObject({ lesson: 'one region down = outage', goal: 'pay by card', stageGoals: { ship: 'live in FR' } })
   expect(outline(t)).toContain('Releases: R1 MVP v1')
-  expect(phaseProgress(t)[1]!.missing).toEqual(['build', 'verify', 'ship', 'operate'])
+  expect(phaseProgress(t)[1]!.missing).toEqual(['verify', 'ship', 'operate'])
+  expect(phaseProgress(t)[1]!.loop).toBe(false)
+  expect(stageOf({ title: 'Canary rollout to prod' } as never)).toEqual({ stage: 'ship', guessed: true })
+  expect(stageOf({ title: 'External probe 99.9 %' } as never).stage).toBe('operate')
   add({ id: 'c', stage: 'build' }); add({ id: 'd', stage: 'ship' })
   expect(phaseProgress(t)[1]!.missing).toEqual(['verify', 'operate'])
+  add({ id: 'c', stage: 'operate' })
+  expect(phaseProgress(t)[1]).toMatchObject({ loop: true })
 })
