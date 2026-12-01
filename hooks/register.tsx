@@ -214,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.44.0'
-export const WHATS_NEW = 'Releases must be loops: a release that never ships to production and gets operated is flagged (to Claude and on the page, with a button to re-cut it). Nodes with no stage get one guessed from their words, so the Cycles circles fill on existing trees.'
+export const VERSION = '0.45.0'
+export const WHATS_NEW = 'A calmer page: the first level shows only the release in hand (its progress, four stages, next step and what blocks it) and a row of signal pills; every other panel opens in a pop-up from its pill. The goal fits on two lines and the tree gets the room back.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')

@@ -2,6 +2,14 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.45.0
+
+- **A calmer page.** The first level now shows only what moves the release in hand toward deployment:
+  - a focus card for the active release, with its progress, its four stages and their objectives, the next step, what is blocked or waiting for review, and a warning when the release never reaches production;
+  - a row of signal pills: releases, working, waiting on you, runs (silent ones in red), what blocks the goal, week & cost, and details with the ETA.
+- **Details one tap away.** Every other panel (progress figures, live feed, release strip, work in progress, usage, routing and cost) opens in a pop-up from its pill and keeps updating there. Esc or a click outside closes it.
+- **More room for the tree.** The goal fits on two lines (click it to read it all), and the tree takes back the space.
+
 ## 0.44.0
 
 - **Releases must be loops.** Some releases never ship to production and are never operated: phases in disguise, such as "Ready to shift", then "Shift and cut over", then "Prove it in production". These are now flagged as a wrong cut, in three places:
