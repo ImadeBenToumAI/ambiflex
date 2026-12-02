@@ -2,6 +2,12 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.46.2
+
+- **No page message is lost any more.** Every click and message on the page is kept in the page's store, which now acts as an outbox. When no session received a message at the moment it was sent, the session runs it at its next turn, once. Only messages from the last 48 hours are replayed, oldest first.
+- **Nothing runs twice.** A message that already reached a turn directly is marked as handled.
+- **A truthful status in the inbox.** The page now shows "Delivered" only when the session is listening and was seen in the last 5 minutes. Otherwise it shows "Queued", with how long ago the session was last seen.
+
 ## 0.46.1
 
 - **Validate clicks are no longer lost.** A Validate clicked on the page while no session was listening used to vanish, and the node stayed in "Waiting on you". The plugin now applies every pending Validate itself, at session start and at each turn, with no turn of Claude needed. The node becomes validated and the click is marked handled.

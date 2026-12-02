@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { advisorUsage, pendingValidations, launchedInBackground, blockedReason, VERSION, WHATS_NEW, backgroundId, chatOf, isAppStorage, mergeIgnore, pathId, redact, secureKey, toolLabel, endedTasks, staleBackground, expectedEnd, newerVersion, parseCommits, parseDocs } from '../hooks/register'
+import { advisorUsage, pendingValidations, pendingActions, launchedInBackground, blockedReason, VERSION, WHATS_NEW, backgroundId, chatOf, isAppStorage, mergeIgnore, pathId, redact, secureKey, toolLabel, endedTasks, staleBackground, expectedEnd, newerVersion, parseCommits, parseDocs } from '../hooks/register'
 
 const flush = () => new Promise(r => (globalThis as any).setTimeout(r, 0))
 // The world beneath the plugin: nothing answers these in the kit, so each test lays its own bottom.
@@ -587,6 +587,19 @@ test('pending Validate clicks are read from the page store, once each', () => {
     { id: 'd', data: { via: 'done', text: '[tree] Validate n42 "x"' } },
   ]
   expect(pendingValidations(docs)).toEqual([{ id: 'a', node: 'n39' }])
+})
+
+test('page messages no session received are replayed once, oldest first; Validate and handled ones are not', () => {
+  const now = Date.parse('2026-12-02T12:00:00Z')
+  const docs = [
+    { id: 'a', data: { via: 'comment', text: '[tree] Message about n5 "x" (msg m1):\nship it', at: '2026-12-02T10:12:00Z' } },
+    { id: 'b', data: { via: 'comment', text: '[tree] Validate n39 "y"', at: '2026-12-02T10:12:00Z' } },
+    { id: 'c', data: { via: 'queue', text: '[tree] Take altitude', at: '2026-12-02T10:00:00Z' } },
+    { id: 'd', data: { via: 'comment', text: '[tree] Too recent', at: '2026-12-02T11:59:30Z' } },
+    { id: 'e', data: { via: 'done', text: '[tree] Done already', at: '2026-12-02T09:00:00Z', handled: true } },
+    { id: 'f', data: { via: 'comment', text: '[tree] Three days old', at: '2026-11-29T09:00:00Z' } },
+  ]
+  expect(pendingActions(docs, now).map(d => d.id)).toEqual(['c', 'a'])
 })
 
 test('security: a button queue found in the repository is never handed to the session', async ($, on) => {

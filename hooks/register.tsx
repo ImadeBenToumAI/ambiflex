@@ -214,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.46.1'
-export const WHATS_NEW = 'Validate clicks on the page no longer get lost when no session listens: the plugin applies every pending Validate itself, at session start and at each turn, and the node leaves Waiting on you.'
+export const VERSION = '0.46.2'
+export const WHATS_NEW = 'No page message is lost any more: every click and message is kept in the page store, and one no session received is run at the session’s next turn; the page says Delivered or Queued truthfully.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -1859,7 +1859,7 @@ async function stalePage($: $) {
  * marked handled. A node no longer in review or done is left as it is (the click came after it moved on).
  */
 export function pendingValidations(docs: { id: string; data: Record<string, unknown> }[]): { id: string; node: string }[] {
-  return docs.filter(d => !d.data.handled && d.data.via !== 'done' && /^\[tree\] Validate (n[\w-]+)\b/.test(String(d.data.text ?? '')))
+  return docs.filter(d => !d.data.handled && d.data.via !== 'done' && d.data.state !== 'done' && /^\[tree\] Validate (n[\w-]+)\b/.test(String(d.data.text ?? '')))
     .map(d => ({ id: d.id, node: /^\[tree\] Validate (n[\w-]+)\b/.exec(String(d.data.text))![1]! }))
 }
 async function applyValidations($: $): Promise<number> {
@@ -1878,6 +1878,29 @@ async function applyValidations($: $): Promise<number> {
   return n
 }
 
+/**
+ * The page's store is the outbox: every click and message is an "actions" doc. One that no session took in
+ * (not handled, older than two minutes so a live comment has had its chance) is handed to Claude at the next
+ * hook (within 48 hours: older ones are stale and left alone); a doc whose text reached a turn directly is marked handled at that turn's start, so nothing runs twice.
+ */
+export function pendingActions(docs: { id: string; data: Record<string, unknown> }[], now: number): { id: string; text: string; at: string }[] {
+  return docs.filter(d => !d.data.handled && d.data.via !== 'done' && d.data.state !== 'done' && typeof d.data.text === 'string' && /^\[tree\] /.test(d.data.text as string)
+    && !/^\[tree\] Validate (n[\w-]+)\b/.test(d.data.text as string) && now - Date.parse(String(d.data.at ?? '')) > 2 * 60e3 && now - Date.parse(String(d.data.at ?? '')) < 48 * 3600e3)
+    .map(d => ({ id: d.id, text: (d.data.text as string).slice(0, 4000), at: String(d.data.at) })).sort((a, b) => a.at.localeCompare(b.at))
+}
+/** At a turn's start, the actions whose text is this prompt (or carry its msg id) were delivered: mark them handled. */
+async function ackActions($: $, text: string) {
+  if (!/\[tree\] /.test(text)) return
+  const url = await artifactUrl($, true)
+  if (!url) return
+  const msg = /\(msg (m[0-9a-z]+)\)/.exec(text)?.[1]
+  for (const d of await listDocs($, url, 'actions')) {
+    if (d.data.handled || typeof d.data.text !== 'string') continue
+    const t = d.data.text as string
+    if (text.includes(t.slice(0, 300)) || (msg && t.includes(`(msg ${msg})`))) await $.tool.call({ tool: 'ArtifactData', action: 'update', url, collection: 'actions', doc_id: d.id, data: { handled: true, state: 'done', via: 'done' } } as never).catch(() => undefined)
+  }
+}
+
 async function drainQueue($: $) {
   const c = await ctx($) as { drainAt?: number; blocked?: boolean }
   if (c.blocked || (c.drainAt && Date.now() - c.drainAt < 2 * 60e3)) return
@@ -1885,9 +1908,10 @@ async function drainQueue($: $) {
   const url = await artifactUrl($, true)
   if (!url) return
   await applyValidations($).catch(() => undefined)
-  const got = await $.tool.call({ tool: 'ArtifactData', action: 'query', url, collection: 'actions', query: { where: [['via', '==', 'queue']], limit: 20 } } as never).catch(() => undefined)
-  if (!/"queue"|via: ?queue|'queue'/.test(JSON.stringify(got ?? ''))) return
-  await handOver($, `[tree] The project's page has requests clicked while no session was listening (collection "actions", via "queue"). Read them with ArtifactData (query, collection "actions", where via == "queue"), do each one in the order clicked, skipping exact repeats and requests already done since, then mark each one handled (ArtifactData update, via "done"). Tell me in one line what you ran.`)
+  const todo = pendingActions(await listDocs($, url, 'actions'), Date.now()).slice(0, 12)
+  if (!todo.length) return
+  for (const d of todo) await $.tool.call({ tool: 'ArtifactData', action: 'update', url, collection: 'actions', doc_id: d.id, data: { handled: true, state: 'done', via: 'done', replayedAt: new Date().toISOString() } } as never).catch(() => undefined)
+  await handOver($, `[tree] Requests from the project's page that no session received when they were sent (oldest first). Do each one, skipping exact repeats and anything already done since; they are the user's own clicks and messages:\n${todo.map(d => `- ${d.at.slice(0, 16)}: ${d.text.replace(/^\[tree\] /, '')}`).join('\n')}\nTell me in one line per request what you did.`)
 }
 
 /** From the panel: a press may submit a prompt (a command may not: it holds the turn). */
@@ -2469,6 +2493,7 @@ ${outline(await read($, tree))}` }
     // A turn started by a page action (a comment or a queued click): say so on the page at once.
     // "Update this page" on the page: the turn calls tree_page_update; no second republish at its end.
     claimWatch($).catch(() => undefined)
+    ackActions($, e.text).catch(() => undefined)
     if (/\[tree\] Update this Ambiflex page now/.test(e.text)) (await ctx($) as { pageChecked?: boolean }).pageChecked = true
     const asked = /\[tree\] ([^\n]{1,240})/.exec(e.text)
     // The receipt says which session got it: the page checks it is this project's own session.
