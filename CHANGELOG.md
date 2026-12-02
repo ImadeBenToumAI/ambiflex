@@ -2,6 +2,10 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.46.1
+
+- **Validate clicks are no longer lost.** A Validate clicked on the page while no session was listening used to vanish, and the node stayed in "Waiting on you". The plugin now applies every pending Validate itself, at session start and at each turn, with no turn of Claude needed. The node becomes validated and the click is marked handled.
+
 ## 0.46.0
 
 - **Every node shows its number and its release.** A node card in the tree now starts with `n14·R1`: its number, then its release in the accent colour.

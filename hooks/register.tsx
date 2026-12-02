@@ -214,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.46.0'
-export const WHATS_NEW = 'Every node in the tree shows its number and its release (n14·R1), and a release filter beside the role filter shows one release, several (R1 + R2) or all.'
+export const VERSION = '0.46.1'
+export const WHATS_NEW = 'Validate clicks on the page no longer get lost when no session listens: the plugin applies every pending Validate itself, at session start and at each turn, and the node leaves Waiting on you.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -1853,12 +1853,38 @@ async function stalePage($: $) {
  * Requests clicked on the page while no session was listening wait in its "actions" collection (via: queue).
  * Every quarter of an hour at most, at the end of a turn, the project's session looks for them and runs them.
  */
+/**
+ * Validate clicks never depend on a session being there to read them: a Validate (or a queued one) left in the page's
+ * "actions" store is applied here, by the plugin, with no turn of Claude; the node becomes validated and the click is
+ * marked handled. A node no longer in review or done is left as it is (the click came after it moved on).
+ */
+export function pendingValidations(docs: { id: string; data: Record<string, unknown> }[]): { id: string; node: string }[] {
+  return docs.filter(d => !d.data.handled && d.data.via !== 'done' && /^\[tree\] Validate (n[\w-]+)\b/.test(String(d.data.text ?? '')))
+    .map(d => ({ id: d.id, node: /^\[tree\] Validate (n[\w-]+)\b/.exec(String(d.data.text))![1]! }))
+}
+async function applyValidations($: $): Promise<number> {
+  const url = await artifactUrl($, true)
+  if (!url) return 0
+  const docs = await listDocs($, url, 'actions')
+  const todo = pendingValidations(docs)
+  if (!todo.length) return 0
+  let n = 0
+  for (const v of todo) {
+    const node = (await read($, tree)).nodes.find(x => x.id === v.node)
+    if (node && (node.status === 'review' || node.status === 'done')) { await commit($, { kind: 'upsert', input: { id: node.id, status: 'validated' } as never }); n++ }
+    await $.tool.call({ tool: 'ArtifactData', action: 'update', url, collection: 'actions', doc_id: v.id, data: { handled: true, ...(node ? {} : { why: 'no such node' }) } } as never).catch(() => undefined)
+  }
+  if (n) $.ui.toast(`Ambiflex: ${n} node${n > 1 ? 's' : ''} validated from the page`)
+  return n
+}
+
 async function drainQueue($: $) {
   const c = await ctx($) as { drainAt?: number; blocked?: boolean }
   if (c.blocked || (c.drainAt && Date.now() - c.drainAt < 2 * 60e3)) return
   c.drainAt = Date.now()
   const url = await artifactUrl($, true)
   if (!url) return
+  await applyValidations($).catch(() => undefined)
   const got = await $.tool.call({ tool: 'ArtifactData', action: 'query', url, collection: 'actions', query: { where: [['via', '==', 'queue']], limit: 20 } } as never).catch(() => undefined)
   if (!/"queue"|via: ?queue|'queue'/.test(JSON.stringify(got ?? ''))) return
   await handOver($, `[tree] The project's page has requests clicked while no session was listening (collection "actions", via "queue"). Read them with ArtifactData (query, collection "actions", where via == "queue"), do each one in the order clicked, skipping exact repeats and requests already done since, then mark each one handled (ArtifactData update, via "done"). Tell me in one line what you ran.`)
@@ -2373,6 +2399,7 @@ export const register: Register = (on, opts) => {
     const w = (await ctx($)).warning
     if (w) $.ui.toast(w)
     await registerTools($)
+    drainQueue($).catch(() => undefined)
     await $.command.register({
       name: 'ambiflex',
       description: 'Open the reasoning tree. "auto [turns]" runs the plan without approval, "stop" ends it, "status" reports, "page" publishes the interactive page.',
@@ -2501,6 +2528,7 @@ ${outline(await read($, tree))}` }
     await phaseDone($).catch(() => undefined)
     await flushPending($).catch(() => undefined)
     if (!(await read($, tree)).auto.on) await drainQueue($).catch(() => undefined)
+    else await applyValidations($).catch(() => undefined)
     await drainLocal($, true).catch(() => undefined)
     const c = await ctx($)
     if (c.compactDue) {

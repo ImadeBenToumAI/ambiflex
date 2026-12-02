@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { advisorUsage, launchedInBackground, blockedReason, VERSION, WHATS_NEW, backgroundId, chatOf, isAppStorage, mergeIgnore, pathId, redact, secureKey, toolLabel, endedTasks, staleBackground, expectedEnd, newerVersion, parseCommits, parseDocs } from '../hooks/register'
+import { advisorUsage, pendingValidations, launchedInBackground, blockedReason, VERSION, WHATS_NEW, backgroundId, chatOf, isAppStorage, mergeIgnore, pathId, redact, secureKey, toolLabel, endedTasks, staleBackground, expectedEnd, newerVersion, parseCommits, parseDocs } from '../hooks/register'
 
 const flush = () => new Promise(r => (globalThis as any).setTimeout(r, 0))
 // The world beneath the plugin: nothing answers these in the kit, so each test lays its own bottom.
@@ -577,6 +577,16 @@ test('a project with a tree and no page gets one asked for; what could not sync 
   await turn($, 'end_turn')
   expect(writes).toContainEqual({ url: 'https://claude.ai/artifact/page', collection: 'tree', doc_id: 'current' })
   expect(writes.some(w => w.url === 'https://claude.ai/artifact/hub' && w.collection === 'projects')).toBe(true)
+})
+
+test('pending Validate clicks are read from the page store, once each', () => {
+  const docs = [
+    { id: 'a', data: { via: 'comment', text: '[tree] Validate n39 "Redis grace": fold its results' } },
+    { id: 'b', data: { via: 'comment', text: '[tree] Validate n41 "Stores"', handled: true } },
+    { id: 'c', data: { via: 'queue', text: '[tree] Take altitude' } },
+    { id: 'd', data: { via: 'done', text: '[tree] Validate n42 "x"' } },
+  ]
+  expect(pendingValidations(docs)).toEqual([{ id: 'a', node: 'n39' }])
 })
 
 test('security: a button queue found in the repository is never handed to the session', async ($, on) => {
