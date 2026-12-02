@@ -2,6 +2,11 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.46.0
+
+- **Every node shows its number and its release.** A node card in the tree now starts with `n14·R1`: its number, then its release in the accent colour.
+- **Release filter.** Beside the role filter, a new menu lists the releases (title, "now", done/total) and "No release". Check one, several (R1 + R2) or all. The other nodes are dimmed, as with the role filter, and the page remembers your choice.
+
 ## 0.45.0
 
 - **A calmer page.** The first level now shows only what moves the release in hand toward deployment:
