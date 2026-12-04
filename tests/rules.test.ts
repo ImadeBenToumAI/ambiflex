@@ -26,5 +26,8 @@ test('the five rules read settings, instructions and the tree', () => {
   expect(by(full, 'security').ok).toBe(false)
   const sec = checkRules({ settings: [], workflows: [{ name: 'claude-security.yml', text: 'on:\n  pull_request:\njobs:\n  claude-security:\n    steps:\n      - uses: anthropics/claude-plugins-official/plugins/claude-security@d0d5142\n        with:\n          fail_on: high' }], instructions: [], riskFile: false, tree: tree([]) })
   expect(by(sec, 'security').ok).toBe(true)
+  expect(by(checkRules({ settings: [], instructions: [], riskFile: false, tree: tree([]), hasUi: true }), 'design').ok).toBe(false)
+  expect(by(checkRules({ settings: [], instructions: [], riskFile: false, tree: tree([]), hasUi: true, designMd: '# X\n## Context: Money' }), 'design').ok).toBe(true)
+  expect(by(checkRules({ settings: [], instructions: [], riskFile: false, tree: tree([]) }), 'design').ok).toBe(null)
   expect(by(full, 'discoverable').ok).toBe(false)
 })

@@ -2,6 +2,11 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.47.0
+
+- **Design by context.** A project with screens now follows a design system. Claude proposes its product context (Money, Developer platform, Voice AI, Agent operations or Marketing) and asks you to confirm it. It then writes a `DESIGN.md` at the project root, and builds every screen from that file and from the design system's tokens, never from raw colour values.
+- **Rules panel.** A new row, "DESIGN.md says how the product looks", checks that a project with a user interface has a `DESIGN.md` that names its context. "Ask Claude to fix" writes the file.
+
 ## 0.46.2
 
 - **No page message is lost any more.** Every click and message on the page is kept in the page's store, which now acts as an outbox. When no session received a message at the moment it was sent, the session runs it at its next turn, once. Only messages from the last 48 hours are replayed, oldest first.

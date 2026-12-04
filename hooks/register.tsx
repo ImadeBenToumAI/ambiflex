@@ -149,7 +149,7 @@ async function repeatedError($: $, output: string, node: string | undefined): Pr
 /** The page's role filter: the taxonomy as flat paths, and each node's role (set, or inferred from its scope). */
 /** The five rules checked against settings, instructions and the tree; files are re-read at most every 2 minutes. */
 async function rulesSnapshot($: $, t: Tree) {
-  const c = await ctx($) as { rulesFiles?: { at: number; settings: Record<string, unknown>[]; instructions: { path: string; text: string }[]; riskFile: boolean; projectSettings?: Record<string, unknown>; workflows?: { name: string; text: string }[]; gitignore?: string } }
+  const c = await ctx($) as { rulesFiles?: { at: number; settings: Record<string, unknown>[]; instructions: { path: string; text: string }[]; riskFile: boolean; projectSettings?: Record<string, unknown>; workflows?: { name: string; text: string }[]; gitignore?: string; designMd?: string; hasUi?: boolean } }
   const now = Date.now()
   if (!c.rulesFiles || now - c.rulesFiles.at > 120_000) {
     const root = await rootOf($)
@@ -169,7 +169,10 @@ async function rulesSnapshot($: $, t: Tree) {
     const workflows: { name: string; text: string }[] = []
     for (const e of await $.fs.list(`${root}.github/workflows`).catch(() => [] as { name: string; kind: string }[])) if (/\.ya?ml$/.test(e.name)) workflows.push({ name: e.name, text: (await $.fs.read(`${root}.github/workflows/${e.name}`).catch(() => '') as string).slice(0, 20_000) })
     const gitignore = await $.fs.read(`${root}.gitignore`).catch(() => '') as string
-    c.rulesFiles = { at: now, settings, instructions, riskFile, projectSettings, workflows, gitignore }
+    const designMd = (await $.fs.read(`${root}DESIGN.md`).catch(() => '') as string) || (await $.fs.read(`${root}design.md`).catch(() => '') as string) || undefined
+    const top = (await $.fs.list(root || undefined).catch(() => [] as { name: string; kind: string }[])).map(e => e.name)
+    const hasUi = top.some(n => ['app', 'pages', 'components', 'frontend', 'web', 'ui', 'public', 'index.html'].includes(n)) || !!(await $.fs.read(`${root}package.json`).catch(() => '') as string).match(/"(react|next|vue|svelte|@angular\/core|astro|vite)"/)
+    c.rulesFiles = { at: now, settings, instructions, riskFile, projectSettings, workflows, gitignore, designMd, hasUi }
   }
   return { rules: checkRules({ ...c.rulesFiles, advisor: await advisorOf($).catch(() => undefined), tree: t }) }
 }
@@ -214,8 +217,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.46.2'
-export const WHATS_NEW = 'No page message is lost any more: every click and message is kept in the page store, and one no session received is run at the session’s next turn; the page says Delivered or Queued truthfully.'
+export const VERSION = '0.47.0'
+export const WHATS_NEW = 'Design by context: a project with screens gets a DESIGN.md from the Tessera design system, its product context proposed by Claude and confirmed by you; the Rules panel checks it and writes it in one click.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -249,6 +252,7 @@ For every task, apply Felix Rieseberg's be-ambitious method and record your reas
 16. Skills: when you present the plan, say for each node which skills you will use (the session's skill listing, and the advisor when one is set) and why, and store them with tree_upsert skills [{name, why}]. Use a skill only where it brings something; the page shows each node's planned skills, each real use, and the skills that ran unplanned.
 17. The five rules (the page's Rules panel checks them): steer less (plain instructions, no shouting); leave reversible steps to auto mode and ask before anything you cannot take back (pushing to production, deleting unsaved work, reading a key, sending to many people); give every step a definition of done and a check that passes or fails, and show the check's actual output; hand the work to a separate reviewer (ambiflex-reviewer), never review your own, and have a second agent confirm each bug a review reports before fixing it; before a step that changes code with risk one or two is done, run the Claude Security plugin on the change (/claude-security, scan changes) when it is installed, and keep the step in review while a HIGH or CRITICAL finding is open, recording each finding (severity, CWE, file:line) in its evidence; give each step a risk (agent, one or two, from risk.md when there is one) and tell the user which group a finished job is in before asking for sign-off; act as the master session: one subagent per independent node, consult the advisor at the big decisions.
 18. Releases, a closed loop (never sequential phases: a release named "Prove it in production" or "Operate" is a phase in disguise): cut every plan of more than about eight steps into release cycles with tree_phases (R1, R2…). Each release is a thin, complete slice that goes all the way: build, verify, ship to production, operate (run it, watch it, learn). R1 is the smallest thing worth running in production, not a perfect phase 1; what operating it teaches (incidents, metrics, user feedback) becomes R2's goal, and so on. Give each release an objective per stage (stageGoals: what build delivers, what verify proves, what ship puts in production, what operate watches), and every node its release (phase) and its stage (build, verify, ship, operate); a release with no ship or operate step is not a release. Work the active release to production before the next; a node that blocks it moves to the next release (the tree lists what was left behind). When the active release has no open node, propose shipping it (what ships, the checks with their output, the risk group); once it ships and runs, tree_phases released: n with its lesson (what operating it taught, in one line), and open the next cycle from that lesson. When you take altitude, at the start or midway, re-cut the releases if the results call for it.
+19. Design: a project with screens follows the Tessera design system (https://claude.ai/artifact/RNTQraMgJ5NaHJmJGBAnEt). At the start of such a project, or when it has no DESIGN.md, propose its product context (Money, Developer platform, Voice AI, Agent operations, Marketing), ask the user to confirm, then write DESIGN.md at the root; build every screen from it and from Tessera tokens, never hex values.
 Keep the tree readable: a title names the finding, not the topic, in up to 40 characters ("8 kHz costs 0.85 pt", not "Telephony audio"); put the one-line result in headline and long text in detail. tree_set_goal never replaces an existing goal unless you pass replace: true, which you do only when the user asked for a new goal.`
 
 const NODE_SCHEMA = {
