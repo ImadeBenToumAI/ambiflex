@@ -2,6 +2,12 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.48.0
+
+- **Swarm mode.** `/swarm <task>` (or just say "swarm") cuts the task into independent nodes. Each node gets its own write scope, with no overlap inside a wave, and a check that passes or fails.
+- **One agent per node.** Agents run at the same time, in waves of up to 5 (or the number you give, as in `/swarm 8 …`). Each one works on its own worktree branch and shows on the page.
+- **Reviewed and merged wave by wave.** A separate reviewer checks each result, the passing branches are merged in dependency order with the tests run after each merge, and the next wave starts.
+
 ## 0.47.0
 
 - **Design by context.** A project with screens now follows a design system. Claude proposes its product context (Money, Developer platform, Voice AI, Agent operations or Marketing) and asks you to confirm it. It then writes a `DESIGN.md` at the project root, and builds every screen from that file and from the design system's tokens, never from raw colour values.

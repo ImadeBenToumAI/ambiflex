@@ -217,8 +217,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.47.0'
-export const WHATS_NEW = 'Design by context: a project with screens gets a DESIGN.md from the Tessera design system, its product context proposed by Claude and confirmed by you; the Rules panel checks it and writes it in one click.'
+export const VERSION = '0.48.0'
+export const WHATS_NEW = 'Swarm mode: /swarm <task> splits the work into independent nodes with disjoint scopes and runs one agent per node at once, each on its own branch, then reviews and merges the results wave by wave.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
