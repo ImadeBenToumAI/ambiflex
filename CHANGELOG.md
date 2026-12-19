@@ -2,6 +2,12 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.49.0
+
+- **Two options for every decision.** When a node waits on you, Claude now gives exactly two options. Each one says what Claude will do, what it costs or risks, and what it unblocks, and one of them is marked as recommended.
+- **Waiting for you.** Each item now shows the node's context, then the two options as buttons. One click sends your choice, with anything you typed in the box alongside it. The free-text answer is still there for anything else.
+- **Asking for options.** An item that has no options gets an "Ask Claude for two options" button.
+
 ## 0.48.0
 
 - **Swarm mode.** `/swarm <task>` (or just say "swarm") cuts the task into independent nodes. Each node gets its own write scope, with no overlap inside a wave, and a check that passes or fails.

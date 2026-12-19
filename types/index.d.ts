@@ -58,6 +58,8 @@ export type TreeNode = {
   skills?: NodeSkill[]
   /** The phase (1, 2, 3…) of the tree this node belongs to. */
   phase?: number
+  /** When the node waits on the user: the two ways forward Claude proposes, each complete, one recommended. */
+  choices?: { label: string; detail: string; recommended?: boolean }[]
   /** Where the node sits in its release's loop: build, verify, ship (to production) or operate (run it, watch it, learn). */
   stage?: 'build' | 'verify' | 'ship' | 'operate'
   /** Who signs the work off once its checks pass: agent (checks only), one person, or two (money, legal). */
