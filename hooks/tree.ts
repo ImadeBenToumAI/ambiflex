@@ -870,7 +870,7 @@ export function adviceAsk(node: string | undefined, signature: string, advisor: 
   return `Same error twice${where}: "${signature}". Stop retrying the same fix. `
     + (advisor
       ? `Consult the advisor (${advisor}) now with the error, what you tried and the goal, then apply its advice.`
-      : 'Ask for advice before the next attempt: spawn one subagent with model "opus" (no #id in its description), give it the error, the attempts so far and the goal, and ask for a diagnosis and a plan, not code. Then apply it.')
+      : 'Ask for advice before the next attempt: spawn one subagent with model "fable", the strongest (no #id in its description), give it the error, the attempts so far and the goal, and ask for a diagnosis and a plan, not code. Then apply it.')
 }
 
 /** The page's store refuses a document over 256 KB: the tree is sent under this, with room for the rest. */

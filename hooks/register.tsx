@@ -122,13 +122,10 @@ async function checkStaleProofs($: $): Promise<string[]> {
  * The advisor Claude Code consults for this session, if any: the advisorModel setting (project local, project,
  * then user settings), or an advisor tool seen in this session's messages (the --advisor flag sets no file).
  */
-async function advisorOf($: $): Promise<string | undefined> {
-  const c = await ctx($) as { advisorSeen?: string }
-  const home = await $.env.get('HOME').catch(() => undefined) ?? ''
-  for (const f of [`${await rootOf($)}.claude/settings.local.json`, `${await rootOf($)}.claude/settings.json`, ...(home ? [`${home}/.claude/settings.json`] : [])]) {
-    try { const m = JSON.parse(await $.fs.read(f)).advisorModel; if (typeof m === 'string' && m && m !== 'off') return m } catch { /* no file, or not JSON */ }
-  }
-  return c.advisorSeen
+async function advisorOf(_$: $): Promise<string | undefined> {
+  // Claude Code's advisor is deprecated and switched off on 5 January 2027: Ambiflex no longer relies on it.
+  // Hard calls (altitude, a repeated error) go to a fresh agent on the strongest model instead.
+  return undefined
 }
 
 /**
@@ -217,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.49.0'
-export const WHATS_NEW = 'Two options for every decision: a node that waits on you now comes with two complete options from Claude, one recommended, shown as buttons in Waiting for you above the free-text answer, with the node context. A node with none has a button to ask Claude for two.'
+export const VERSION = '0.50.0'
+export const WHATS_NEW = 'Native Claude Code: auto mode now runs on the native /goal (with its evaluator), subagents work in native worktrees, the advisor is gone (deprecated, off 5 Jan 2027), Ambiflex no longer compacts on its own, and the method is a short core plus the ambiflex-method skill, loaded when you plan.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -240,20 +237,11 @@ For every task, apply Felix Rieseberg's be-ambitious method and record your reas
 4. When you spawn a subagent for a node, put #<id> in its description ("Explore the perf track #n4"): the plugin gives the node its own branch in a worktree under .ambiflex/worktrees/<id>, tells the agent to work there, and shows the node as explored by that agent. Validating such a node proposes the merge of its branch; never merge without the user's confirmation.
 5. Messages starting with [tree] come from the user's panel or page: do what they ask and update the tree.
 6. If a Git branch serves a node, fill in branch.
-7. Tree search: when a node has several competing tracks (children), give each a judge (judge field: the test, benchmark or metric that scores it), then call tree_explore on the parent: the plugin spawns one subagent per track in parallel, each in its own worktree branch, and records the SCORE each reports. Then prune (tree_prune) and merge the winner. Show the budget (agents × minutes) before calling tree_explore; in auto mode go ahead within the plan's budget.
 8. Auto mode: when the tree says auto mode is ON, you are executing the plan without asking for approval. When you start a long task in the background (Bash run_in_background, Monitor), begin its description with the node's #id and end it with its expected duration, e.g. \"#n5 train the student (~2h)\": the page shows when its result should land. Work on the node the prompt names (when it names several independent nodes, spawn one subagent per node in one message, each description starting with its #id), verify it with an external judge, set done with its verification, and stop the turn. The plugin starts the next node by itself. Ask the user only when a node cannot be completed without a decision that is theirs (money, access, publishing to the outside).
 9. Mobile page: ${ARTIFACT_FILE} holds this project's "Ambiflex" claude.ai page ({url, project}). The plugin syncs the tree to it after every change by itself; you do not sync it by hand. Actions from that page arrive as artifact comments starting with [tree]: do them, update the tree, reply on the thread (ArtifactComments reply) and resolve it.
-10. Order, importance, iterations: when children must run in order (data → training → evaluation), give them seq 1, 2, 3; give each node a weight from 1 (minor) to 5 (critical) by how much the goal depends on it, not by its duration. When a node iterates towards a measurable target, set its acceptance criterion and record every attempt with tree_iterate (result, value, passed): it is done only when an attempt passes.
-11. Scores: when the judge reads lower-is-better (WER, CER, loss, latency, cost), set direction "lower" and the unit ("%", "ms", "$"): ranking and pruning then keep the smallest. Read the stored node echoed by tree_upsert: it is what the user sees.
-14. Proof and altitude: progress counts finished work; proof counts what is shown toward the goal (validated by the user, a criterion met with a replayable proof, a verification). When proof stalls, a critical node keeps missing, or the user asks to step back, take altitude (tree_altitude): the strongest model reviews the whole plan and proposes changes, which the user accepts or refuses (tree_review_decide); never apply them yourself.
-13. External runs: when a node's work runs outside you (a VM, a container, a CI job, a detached process), set run on the node when it starts (state running, resource, ratePerHour, logUri), send run { state: "running" } as a heartbeat each time you check it, and set done, failed or stopped when it ends, and stop the resource. Every exit path of a job script writes a terminal marker (done or failed with its stage), so a crash is never silence.
-12. Models: with model routing on, each node runs on the model and effort it needs. To pin one (the user asks for it, or a node keeps failing), set model and effort on the node.
-15. Long tasks: after each meaningful stage of a node, and before you stop, write its handoff (files, checks done, open questions, next action) with tree_upsert: a later session resumes from it. When tree_get shows a handoff on an unfinished node, continue from it; do not start the node over. A node's title and summary must say exactly what its work is: before working, check that the work in hand belongs to the node shown as current; if it does not, switch to (or create) the node it belongs to instead of logging it under an unrelated one, and when a node's work has drifted from its title, rename it and rewrite its summary so the title states the real outcome. Give each node a role (role field: product, fde or platform, down to the craft, e.g. product/engineering/backend) so people can filter the tree by what they do; left out, it is inferred from the scope. Give a node a scope (globs) when its writes should stay in known places: auto mode only runs nodes in parallel when their scopes are disjoint, and a node without one runs alone. Evidence is pinned to the commit it was gathered on; if another branch later changes those files, the node goes back to review (STALE PROOF in tree_get): re-run the reviewer. When the plugin says the same error came back twice, stop retrying the same fix and get advice first (the advisor if one is set, else an opus subagent that diagnoses and does not write code). Before setting a node done in auto mode, spawn the reviewer subagent (subagent_type "ambiflex:ambiflex-reviewer", no #id in its description) with the node's goal, its acceptance, the files to inspect and the claims to check; pass its table as evidence. Fix incorrect rows and re-review; a node with unresolved rows stays in review.
-16. Skills: when you present the plan, say for each node which skills you will use (the session's skill listing, and the advisor when one is set) and why, and store them with tree_upsert skills [{name, why}]. Use a skill only where it brings something; the page shows each node's planned skills, each real use, and the skills that ran unplanned.
-17. The five rules (the page's Rules panel checks them): steer less (plain instructions, no shouting); leave reversible steps to auto mode and ask before anything you cannot take back (pushing to production, deleting unsaved work, reading a key, sending to many people); give every step a definition of done and a check that passes or fails, and show the check's actual output; hand the work to a separate reviewer (ambiflex-reviewer), never review your own, and have a second agent confirm each bug a review reports before fixing it; before a step that changes code with risk one or two is done, run the Claude Security plugin on the change (/claude-security, scan changes) when it is installed, and keep the step in review while a HIGH or CRITICAL finding is open, recording each finding (severity, CWE, file:line) in its evidence; give each step a risk (agent, one or two, from risk.md when there is one) and tell the user which group a finished job is in before asking for sign-off; act as the master session: one subagent per independent node, consult the advisor at the big decisions.
-18. Releases, a closed loop (never sequential phases: a release named "Prove it in production" or "Operate" is a phase in disguise): cut every plan of more than about eight steps into release cycles with tree_phases (R1, R2…). Each release is a thin, complete slice that goes all the way: build, verify, ship to production, operate (run it, watch it, learn). R1 is the smallest thing worth running in production, not a perfect phase 1; what operating it teaches (incidents, metrics, user feedback) becomes R2's goal, and so on. Give each release an objective per stage (stageGoals: what build delivers, what verify proves, what ship puts in production, what operate watches), and every node its release (phase) and its stage (build, verify, ship, operate); a release with no ship or operate step is not a release. Work the active release to production before the next; a node that blocks it moves to the next release (the tree lists what was left behind). When the active release has no open node, propose shipping it (what ships, the checks with their output, the risk group); once it ships and runs, tree_phases released: n with its lesson (what operating it taught, in one line), and open the next cycle from that lesson. When you take altitude, at the start or midway, re-cut the releases if the results call for it.
-19. Design: a project with screens follows the Tessera design system (https://claude.ai/artifact/RNTQraMgJ5NaHJmJGBAnEt). At the start of such a project, or when it has no DESIGN.md, propose its product context (Money, Developer platform, Voice AI, Agent operations, Marketing), ask the user to confirm, then write DESIGN.md at the root; build every screen from it and from Tessera tokens, never hex values.
 20. Decisions for the user: whenever a node waits on the user (blocked on their decision, or in review), give exactly two options with tree_upsert choices, each complete enough to decide without opening anything (what you will do, what it costs or risks, what it unblocks), mark the one you recommend, and still accept a free answer. When the user picks one, clear choices and go on.
+Long tasks: after each meaningful stage of a node, and before you stop, write its handoff with tree_upsert (files, checks, open questions, next action); a later session resumes from it.
+The rest of the method (tree search and scores, order and importance, models, external runs, proof and altitude, skills per node, the five rules, release cycles, design, roles) is in the ambiflex-method skill: load it (Skill tool, "ambiflex:ambiflex-method") before you plan, re-cut releases, take altitude or start auto mode.
 Keep the tree readable: a title names the finding, not the topic, in up to 40 characters ("8 kHz costs 0.85 pt", not "Telephony audio"); put the one-line result in headline and long text in detail. tree_set_goal never replaces an existing goal unless you pass replace: true, which you do only when the user asked for a new goal.`
 
 const NODE_SCHEMA = {
@@ -1366,8 +1354,18 @@ async function startAuto($: $, maxTurns?: number, kickNow = false, parallel?: nu
     + `. Up to ${next.auto.parallel ?? options.parallel} independent nodes at once, one subagent each`
     + `. Stops after ${next.auto.maxTurns} turns, on your interruption, on the budget, or with /ambiflex stop.`
   $.ui.toast(summary)
-  if (kickNow) await kick($).catch(() => undefined)
+  // Claude Code's /goal keeps the session working turn after turn until a separate evaluator confirms the condition:
+  // Ambiflex hands it the goal, written from the tree, instead of driving each turn itself.
+  if (options.autoEngine === 'goal') { (await ctx($) as { goalSent?: boolean }).goalSent = false; if (kickNow) await kick($).catch(() => undefined) }
+  else if (kickNow) await kick($).catch(() => undefined)
   return summary
+}
+
+/** The /goal condition for auto mode: the active release (or the whole plan) done and verified in the Ambiflex tree. */
+export function goalCommand(t: Tree): string {
+  const ap = activePhase(t)
+  const scope = ap !== undefined ? `release R${ap} of the Ambiflex tree` : 'the Ambiflex tree'
+  return `/goal Every open node of ${scope} is done with its verification, or validated, or blocked on a decision of mine with two choices given (tree_get shows no node of ${scope} proposed or exploring). Work the nodes in the order tree_get gives, one subagent per independent node (#id in its description), each verified by its acceptance check and the ambiflex-reviewer before done. Stop after ${t.auto.maxTurns} turns.`
 }
 
 async function stopAuto($: $, reason: string) {
@@ -1383,6 +1381,9 @@ async function stopAuto($: $, reason: string) {
 
 /** Submits a hand-over prompt; on a host that lost one before, sends it to the session as a peer message instead. */
 async function handOver($: $, text: string) {
+  // A slash command (/goal …) runs as a command, never as a submitted prompt.
+  const cmd = /^\/([a-z][\w:-]*)\s+([\s\S]*)$/.exec(text)
+  if (cmd) { await ($.command.run as unknown as (a: unknown) => Promise<unknown>)({ command: cmd[1], args: cmd[2] }).catch(() => undefined); return }
   const c = await ctx($)
   c.pendingKick = text
   if (c.handOverLost) {
@@ -1929,6 +1930,13 @@ async function requestPage($: $) {
 async function kick($: $) {
   const t = await read($, tree)
   if (!t.auto.on) return
+  // With /goal driving the turns, Ambiflex only closes auto mode once nothing is left.
+  if (options.autoEngine === 'goal') {
+    const c = await ctx($) as { goalSent?: boolean }
+    if (!autoTarget(t)) { c.goalSent = false; await commit($, { kind: 'auto', on: false, turns: t.auto.turns }); $.ui.status(undefined); $.ui.toast('Auto mode finished: no open node left'); return }
+    if (!c.goalSent) { c.goalSent = true; await handOver($, goalCommand(t)) }
+    return
+  }
   const target = autoTarget(t)
   if (!target) {
     const elapsed = t.auto.startedAt ? (Date.now() - Date.parse(t.auto.startedAt)) / 60000 : 0
@@ -2179,9 +2187,11 @@ type Options = {
   parallel: number
   hubShowMachine: boolean
   autoPage: boolean
+  autoEngine: 'goal' | 'ambiflex'
+  nativeWorktrees: boolean
 }
 
-let options: Options = { compactAtPct: 70, routing: 'off', topModel: '', planUsd: 0, brainUserLevel: false, autoRepublish: true, wakeWord: 'ambiflex', budgetUsd: 0, alertPct: 80, rateLimitAlertPct: 80, hourlyRateUsd: 0, parallel: 3, installPing: false, hubShowMachine: false, autoPage: true }
+let options: Options = { compactAtPct: 0, routing: 'off', topModel: '', planUsd: 0, brainUserLevel: false, autoRepublish: true, wakeWord: 'ambiflex', budgetUsd: 0, alertPct: 80, rateLimitAlertPct: 80, hourlyRateUsd: 0, parallel: 3, installPing: false, hubShowMachine: false, autoPage: true, autoEngine: 'goal', nativeWorktrees: true }
 const warnedLimits = new Set<string>()
 
 /** Reads the session's own cost ledger and rate limits; projects what is left; raises the alerts. */
@@ -2796,8 +2806,13 @@ ${outline(await read($, tree))}` }
       // Tracking must never block the agent.
     }
     let input = e
+    // Claude Code makes worktrees itself (isolation: "worktree"): Ambiflex uses them whenever the session is rooted
+    // in the project's own repository, and keeps its own worktree only when the project is a sub-folder of the session.
+    const sessionRoot = `${String(await $.session.root().catch(() => '')).replace(/\/?$/, '/')}`
+    const native = !!id && options.nativeWorktrees && sessionRoot === (await rootOf($)) && !String((e as { subagent_type?: string }).subagent_type ?? '').endsWith('ambiflex-reviewer')
+    if (native) input = { ...input, isolation: 'worktree', prompt: `${e.prompt}\n\nYou run in your own Git worktree for node #${id}: commit there and put the branch name in your report.` } as typeof e
     if (id) {
-      const wt = await branchFor($, id).catch(() => undefined)
+      const wt = native ? undefined : await branchFor($, id).catch(() => undefined)
       if ((await routingMode($)) === 'auto') {
         const n = (await read($, tree)).nodes.find(x => x.id === id)
         if (n) { const r = route(n, await routingCap($)); input = { ...input, model: r.model, effort: r.effort } as typeof e }

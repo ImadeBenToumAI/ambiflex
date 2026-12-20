@@ -420,7 +420,7 @@ test('a repeated error reads the same across runs; the advice names the advisor 
   expect(a).toBe(b)
   expect(errorSignature('all 12 tests passed')).toBeUndefined()
   expect(adviceAsk('n3', a!, 'opus')).toContain('Consult the advisor (opus)')
-  expect(adviceAsk('n3', a!, undefined)).toContain('model "opus"')
+  expect(adviceAsk('n3', a!, undefined)).toContain('model "fable"')
 })
 
 test('a tree too big for the page is sent lighter, step by step, and says so', () => {

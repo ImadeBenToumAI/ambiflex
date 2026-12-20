@@ -1,6 +1,6 @@
 /**
  * The five rules of working with today's Claude Code models (steer less, auto mode, a deny list,
- * proof of done with review by risk, one master session with an advisor), checked against the
+ * proof of done with review by risk, one master session), checked against the
  * project's settings, instructions and tree, so the page shows which hold and how to fix the rest.
  */
 import type { Tree } from '../types'
@@ -105,7 +105,6 @@ export function checkRules(i: RuleInput): RuleRow[] {
     { id: 'risk', cat: 4, title: 'Review by risk', ok: i.riskFile && (!steps.length || withRisk.length === steps.length), detail: `${i.riskFile ? 'risk.md present' : 'no risk.md'}; ${pct(withRisk.length, steps.length)} open steps have a risk level`, fix: 'Sort the kinds of work in this project by risk into three groups (small changes that go out once checks pass; changes users or customers see, one person reviews; money or legal, two or more people) and save it to risk.md. Then give every open step of the tree its risk (agent, one or two).' },
     { id: 'cloud', cat: 5, title: 'Ready for cloud sessions', ok: /(^|\n)\s*\.env/.test(i.gitignore ?? '') && projDeny.length > 0 ? true : false, detail: `${/(^|\n)\s*\.env/.test(i.gitignore ?? '') ? '.env ignored by git' : '.env not in .gitignore'}; ${projDeny.length ? `${projDeny.length} deny rule(s) committed` : 'no deny rule committed with the repo'}`, fix: 'Prepare this project for cloud sessions: keep secrets out of git (.env in .gitignore), commit the project deny rules in .claude/settings.json so each fresh checkout has them, and tell me which API keys to add as network secrets and which domains to allow in the cloud environment.' },
     { id: 'master', cat: 5, title: 'One master session hands out the work', ok: i.tree.nodes.some(n => n.agent) ? true : null, detail: `${i.tree.nodes.filter(n => n.agent).length} node(s) worked by a subagent`, fix: 'Act as my master session for this tree: start one subagent per independent node (#id in its description), track what comes back, and send back anything not done.' },
-    { id: 'advisor', cat: 5, title: 'A stronger model as advisor', ok: !!i.advisor, detail: i.advisor ? `advisor: ${i.advisor}` : 'no advisor set', fix: 'Turn on the advisor for every Claude Code session by default: set advisorModel to fable in my user settings file, then tell me how to check it is on and how to turn it off.' },
   ]
 }
 

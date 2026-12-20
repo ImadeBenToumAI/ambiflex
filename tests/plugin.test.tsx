@@ -70,7 +70,27 @@ test('/ambiflex draws the tree inline on mobile', async ($, on) => {
   expect(await ui.find({ key: 'node-n1' })).toBeTruthy()
 })
 
-test('auto mode hands the next open node over after each answered turn, then stops', async ($, on) => {
+test('auto mode hands Claude Code /goal a condition written from the tree, and closes once nothing is left', async ($, on) => {
+  mock.clock(on)
+  bottoms(on)
+  const prompts: string[] = []
+  on('prompt.submit', async (_$, e) => { prompts.push(e.text); return { text: e.text } as never })
+  on('command.run', { command: 'goal' }, async (_$: any, e: any) => { prompts.push(`/goal ${e.args}`); return { text: 'goal set' } as never })
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_set_goal', goal: 'Ship' } as never)
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', title: 'Pay', lens: 'step', phase: 1 } as never)
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_phases', phases: [{ n: 1, title: 'Card payments live' }] } as never)
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_auto', on: true } as never)
+  await turn($, 'answer')
+  expect(prompts.filter(p => p.startsWith('/goal ') && p.includes('release R1')).length).toBe(1)
+  await turn($, 'answer')
+  expect(prompts.filter(p => p.startsWith('/goal ')).length).toBe(1)
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', id: 'n1', status: 'done', verification: 'card test passes' } as never)
+  await turn($, 'answer')
+  const got = String(((await $.tool.call({ tool: 'mcp__ambiflex__tree_get' } as never)) as { result?: unknown }).result)
+  expect(got).toContain('Auto mode: off')
+})
+
+test('auto mode hands the next open node over after each answered turn, then stops', { options: { autoEngine: 'ambiflex' } }, async ($, on) => {
   mock.clock(on)
   bottoms(on)
   const prompts: string[] = []
@@ -114,7 +134,7 @@ test('auto mode hands the next open node over after each answered turn, then sto
   expect(await autoLine()).toBe('Auto mode: off')
 })
 
-test('auto mode refuses to hand over once the started turns reach the budget', async ($, on) => {
+test('auto mode refuses to hand over once the started turns reach the budget', { options: { autoEngine: 'ambiflex' } }, async ($, on) => {
   mock.clock(on)
   const toasts: string[] = []
   bottoms(on, toasts)
@@ -169,6 +189,18 @@ test('"ambiflex auto" starts auto mode with an ETA and a cost estimate', async (
   expect(entered[0]).toContain('ETA end to end: 2h')
   expect(entered[0]).toContain('Estimated cost: $24 at $12/h (assumed for claude-opus-5-5)')
   expect(toasts.some(t => t.includes('five_hour usage window at 85%'))).toBe(true)
+})
+
+test('with the session rooted in the project, an agent for #node gets Claude Code\'s own worktree', async ($, on) => {
+  mock.clock(on)
+  bottoms(on, [], new Map(), '/repo')
+  let seen: Record<string, unknown> = {}
+  on('tool.call', { tool: 'Agent' }, async (_$, e) => { seen = e as never; return { result: 'done' } as never })
+  await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', title: 'Perf track', lens: 'depth' } as never)
+  await $.tool.call({ tool: 'Agent', description: 'Explore the perf track #n1', prompt: 'Make it fast', subagent_type: 'general-purpose' } as never)
+  expect(seen.isolation).toBe('worktree')
+  expect(String(seen.prompt)).toContain('own Git worktree for node #n1')
+  expect(runs.some(a => a[0] === 'git' && a[1] === 'worktree')).toBe(false)
 })
 
 test('an agent spawned for #node gets a worktree branch and the node records it', async ($, on) => {
@@ -791,7 +823,7 @@ test('tree_infra: with nothing, how to scan; with resources, the map on disk and
   expect(JSON.parse(disk).resources.length).toBe(2)
 })
 
-test('harness: a scoped node refuses writes outside its scope; a handoff reaches the next session and the auto hand-over', async ($, on) => {
+test('harness: a scoped node refuses writes outside its scope; a handoff reaches the next session and the auto hand-over', { options: { autoEngine: 'ambiflex' } }, async ($, on) => {
   mock.clock(on)
   const files = new Map<string, string>()
   bottoms(on, [], files)
@@ -878,7 +910,7 @@ test('a proof another branch changed goes back to review', async ($, on) => {
   expect(got).not.toContain('STALE PROOF')
 })
 
-test('the same error twice asks for advice, once, from the advisor when one is set', async ($, on) => {
+test('the same error twice asks for advice, once, from a fresh strong agent (never the deprecated advisor)', async ($, on) => {
   mock.clock(on)
   const toasts: string[] = []
   const disk = new Map<string, string>()
@@ -896,8 +928,9 @@ test('the same error twice asks for advice, once, from the advisor when one is s
   disk.set(`${root}.claude/settings.json`, JSON.stringify({ advisorModel: 'opus' }))
   await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', title: 'Latency', lens: 'step', acceptance: 'p99 < 80 ms' } as never)
   const iter = async () => String(((await $.tool.call({ tool: 'mcp__ambiflex__tree_iterate', id: 'n1', result: 'p99 182 ms, failed', passed: false } as never)) as { result?: unknown }).result)
-  expect(await iter()).not.toContain('advisor')
-  expect(await iter()).toContain('Consult the advisor (opus)')
+  expect(await iter()).not.toContain('Same error')
+  // The advisor is deprecated: even when set, the advice goes to a fresh agent on the strongest model.
+  expect(await iter()).not.toContain('Consult the advisor')
 })
 
 test('a node takes a role from the taxonomy; an unknown one is refused and the page gets each node\'s role', async ($, on) => {
@@ -989,7 +1022,7 @@ test('a background agent keeps its node at work until it reports; a blocked repo
   expect(blockedReason('All tests pass.')).toBeUndefined()
 })
 
-test('with an advisor set, taking altitude consults it instead of a fresh agent, and its tokens are counted apart', async ($, on) => {
+test('altitude always goes to a fresh agent (the advisor is deprecated); advisor tokens are still counted apart', async ($, on) => {
   mock.clock(on)
   const disk = new Map<string, string>()
   bottoms(on, [], disk)
@@ -999,9 +1032,9 @@ test('with an advisor set, taking altitude consults it instead of a fresh agent,
   expect(plain).toContain('Spawn ONE Agent')
   const root = [...disk.keys()].find(k => k.endsWith('.ambiflex/tree.json'))!.replace('.ambiflex/tree.json', '')
   disk.set(`${root}.claude/settings.json`, JSON.stringify({ advisorModel: 'fable' }))
-  const hybrid = String(((await $.tool.call({ tool: 'mcp__ambiflex__tree_altitude' } as never)) as { result?: unknown }).result)
-  expect(hybrid).toContain('Consult your advisor (fable)')
-  expect(hybrid).not.toContain('Spawn ONE Agent')
+  // The advisor is deprecated (off 5 January 2027): even when set, altitude goes to a fresh agent.
+  const still = String(((await $.tool.call({ tool: 'mcp__ambiflex__tree_altitude' } as never)) as { result?: unknown }).result)
+  expect(still).toContain('Spawn ONE Agent')
   expect(advisorUsage({ input_tokens: 10, iterations: [{ type: 'message', model: 'claude-sonnet-5-5' }, { type: 'advisor_message', model: 'claude-fable-5-1', input_tokens: 900, output_tokens: 40 }] })).toEqual([{ model: 'claude-fable-5-1', input_tokens: 900, output_tokens: 40, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }])
   expect(advisorUsage({ input_tokens: 10 })).toEqual([])
 })

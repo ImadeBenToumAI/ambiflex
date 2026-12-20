@@ -2,6 +2,14 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.50.0
+
+- Auto mode runs on Claude Code's native `/goal` (option `autoEngine`, default `goal`; `ambiflex` keeps the old loop).
+- Subagents for nodes run in native worktrees (`isolation: worktree`, option `nativeWorktrees`).
+- The advisor is removed (deprecated by Claude Code, off on 5 Jan 2027); risky nodes suggest the strongest model instead.
+- Ambiflex no longer compacts on its own (`compactAtPct` defaults to 0); Claude Code's auto-compaction handles it.
+- The method is a short core in the system prompt plus the `ambiflex-method` skill, loaded when planning.
+
 ## 0.49.0
 
 - **Two options for every decision.** When a node waits on you, Claude now gives exactly two options. Each one says what Claude will do, what it costs or risks, and what it unblocks, and one of them is marked as recommended.

@@ -1,6 +1,6 @@
 {
   "name": "ambiflex",
-  "version": "0.49.0",
+  "version": "0.50.0",
   "description": "Ambitious reasoning tree for Claude Code: Felix Rieseberg's Altitude / Depth / Range method, drawn live, steerable by touch, with autonomous execution and an end-to-end ETA.",
   "author": {
     "name": "ImadeBenToumAI"
@@ -45,8 +45,8 @@
     },
     "compactAtPct": {
       "type": "number",
-      "description": "Compact the conversation between turns once the context passes this percent (0 = never). The summary keeps the goal, the open nodes and their proofs; a shorter context makes every request cheaper.",
-      "default": 70,
+      "description": "0 (default): Claude Code's own auto-compaction decides, and Ambiflex keeps the goal, the open nodes and their handoffs in its summary. A percent forces an earlier compaction between turns (most sessions do not need it).",
+      "default": 0,
       "title": "Compact at (% of context)"
     },
     "routing": {
@@ -96,6 +96,22 @@
       "default": false,
       "title": "Show the machine name on the hub",
       "description": "Off: a local session appears on the account hub as \"local session\". On: its machine name is added. The project's folder path is never sent."
+    },
+    "autoEngine": {
+      "type": "string",
+      "title": "Auto mode engine",
+      "description": "goal: Run on auto hands Claude Code's /goal a condition written from the tree (the active release done and verified), and Claude Code's evaluator decides when it is met. ambiflex: the older loop, where Ambiflex hands over one node per turn.",
+      "default": "goal",
+      "options": [
+        "goal",
+        "ambiflex"
+      ]
+    },
+    "nativeWorktrees": {
+      "type": "boolean",
+      "title": "Claude Code worktrees",
+      "description": "On: an agent launched for a node (#id) gets Claude Code's own worktree (isolation: worktree) when the session is rooted in the project's repository. Off: Ambiflex makes its own worktree under .ambiflex/worktrees.",
+      "default": true
     }
   }
 }
