@@ -986,7 +986,7 @@ test('a node that waits on the user carries two choices; blocked without them, C
   bottoms(on, [], disk)
   await $.tool.call({ tool: 'mcp__ambiflex__tree_set_goal', goal: 'Ship' } as never)
   const r1 = String(((await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', title: 'CI identity', lens: 'step', status: 'blocked', blockedOn: 'Imade: go to apply the CI accounts' } as never)) as { result?: unknown }).result)
-  expect(r1).toContain('give the user exactly two complete options')
+  expect(r1).toContain('asking the strongest model for two options')
   const r2 = String(((await $.tool.call({ tool: 'mcp__ambiflex__tree_upsert', id: 'n1', choices: [{ label: 'Apply now', detail: 'Creates the two accounts today; rollback is one command.', recommended: true }, { label: 'Wait for review', detail: 'Nothing changes until a colleague reviews; n15 stays blocked.' }] } as never)) as { result?: unknown }).result)
   expect(r2).not.toContain('give the user exactly two')
   const doc = JSON.parse([...disk.entries()].find(([k]) => k.endsWith('.ambiflex/docs/tree.json'))![1])

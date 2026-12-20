@@ -2,6 +2,11 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.53.0
+
+- Every node in Waiting for you comes with two options: when Claude gives none, Ambiflex asks the strongest model (Fable, else Opus) for two complete options, one recommended.
+- The model routing switch is removed from the page (routing stays available with `/ambiflex routing`). Run on auto starts the native `/goal`.
+
 ## 0.52.0
 
 - The swarm skill picks its engine: a dynamic workflow when you opt in, an agent team when the session has one, else parallel subagents.

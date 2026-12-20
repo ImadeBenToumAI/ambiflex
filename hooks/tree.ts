@@ -909,3 +909,31 @@ export function taskGateReason(t: Tree, subject: string | undefined): string | u
   if (!n || ['done', 'validated', 'merged', 'abandoned', 'moved'].includes(n.status) || n.evidence?.length) return undefined
   return `Refused: task for ${n.id} cannot be completed yet, the node has no verification. Run its acceptance check (and the ambiflex-reviewer), record the evidence with tree_upsert (status done), then complete the task.`
 }
+
+/** A node that waits on the user without its two options. */
+export function needsChoices(n: TreeNode): boolean {
+  return (n.status === 'blocked' || n.status === 'review') && n.choices?.length !== 2
+}
+
+/** The question put to the strongest model for a waiting node's two options. */
+export function choicesPrompt(n: TreeNode, goal: string): string {
+  return `A project's plan (goal: "${goal}") has a step waiting on the user's decision.
+Step ${n.id}: ${n.title}
+${n.detail ? `Detail: ${n.detail}\n` : ''}${n.summary ? `Summary: ${n.summary}\n` : ''}${n.blockedOn ? `Waiting on: ${n.blockedOn}\n` : ''}${n.status === 'review' ? 'It needs the user\'s review before going on.\n' : ''}
+Give exactly two ways forward the user can pick in one click. Each must be complete enough to decide without opening anything else: what will be done, what it costs or risks, what it unblocks. Recommend exactly one.
+Answer with JSON only: [{"label":"<a few words>","detail":"<one or two sentences>","recommended":true},{"label":"…","detail":"…"}]`
+}
+
+/** The two options from the model's answer, or undefined when it did not give two usable ones. */
+export function parseChoices(text: string): { label: string; detail: string; recommended?: boolean }[] | undefined {
+  const m = text.match(/\[[\s\S]*\]/)
+  if (!m) return undefined
+  let a: unknown
+  try { a = JSON.parse(m[0]) } catch { return undefined }
+  if (!Array.isArray(a) || a.length !== 2) return undefined
+  const out = a.map(x => ({ label: String((x as { label?: unknown }).label ?? '').trim().slice(0, 80), detail: String((x as { detail?: unknown }).detail ?? '').trim().slice(0, 400), ...((x as { recommended?: unknown }).recommended === true ? { recommended: true } : {}) }))
+  if (out.some(x => !x.label || !x.detail)) return undefined
+  if (!out.some(x => x.recommended)) out[0] = { ...out[0]!, recommended: true }
+  if (out.every(x => x.recommended)) delete out[1]!.recommended
+  return out
+}

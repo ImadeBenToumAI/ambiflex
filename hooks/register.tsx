@@ -26,7 +26,7 @@ import {
   merge, autoTarget, autoBatch, proofPaths, slimForPage, errorSignature, adviceAsk, nextId, nodeRef, parseReport, prune, rankChildren, outline, parseTree, progress, renderSvg, compactByDefault, layoutRows, upsert,
   runCost,
   silentRuns,
-  addReview, decide, proofScore, blockers, altitudeBrief, handoffLine, inScope, applyPhases, activePhase, phaseProgress, taskGateReason,
+  addReview, decide, proofScore, blockers, altitudeBrief, handoffLine, inScope, applyPhases, activePhase, phaseProgress, taskGateReason, needsChoices, choicesPrompt, parseChoices,
 } from './tree'
 
 const PLUGIN = 'ambiflex'
@@ -214,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.52.0'
-export const WHATS_NEW = 'Swarm on native engines: the swarm skill runs a wave as a dynamic workflow when you opt in, as an agent team when the session has one, else with parallel subagents, and steers running agents with SendMessage. The method gains notes on /fast and effort per node, /ultrareview for risky steps, auto memory for release lessons and /rewind checkpoints.'
+export const VERSION = '0.53.0'
+export const WHATS_NEW = 'Every node in Waiting for you now comes with two options: when Claude gives none, Ambiflex asks the strongest model (Fable, else Opus) for two complete options, one recommended. The model routing switch is gone from the page (routing stays in /ambiflex routing); Run on auto starts the native /goal.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -1533,6 +1533,27 @@ async function registerTools($: $) {
  * The task list of a loop (Claude Code's TaskCreate / TaskUpdate, or TodoWrite), kept per loop and shown on its node:
  * what the node's work is made of, and which step is under way.
  */
+// Nothing reaches Waiting for you without its two options: the strongest model writes them when Claude did not.
+async function ensureChoices($: $, id: string) {
+  const c = await ctx($) as { choicesAsked?: Record<string, boolean> }
+  c.choicesAsked = c.choicesAsked ?? {}
+  if (c.choicesAsked[id]) return
+  const t = await read($, tree)
+  const n = t.nodes.find(x => x.id === id)
+  if (!n || !needsChoices(n)) return
+  c.choicesAsked[id] = true
+  for (const model of ['fable', 'opus']) {
+    const r = await $.model.complete({ model, prompt: choicesPrompt(n, t.goal), maxTokens: 600, effort: 'high' }).catch(() => undefined)
+    const choices = r?.isAnswered ? parseChoices(r.text) : undefined
+    if (choices) { await commit($, { kind: 'upsert', input: { id, choices } as never }); return }
+  }
+}
+
+async function fillChoices($: $) {
+  const t = await read($, tree)
+  for (const n of t.nodes.filter(needsChoices).slice(0, 3)) await ensureChoices($, n.id).catch(() => undefined)
+}
+
 async function taskGate($: $, e: { agentId?: string; taskId?: string | number; status?: string; subject?: string }): Promise<string | undefined> {
   if (e.status !== 'completed') return undefined
   const list = (await ctx($)).tasks?.[e.agentId ?? 'main'] ?? []
@@ -2547,6 +2568,7 @@ ${outline(await read($, tree))}` }
 
   // Hand the next node over once a turn ends in auto mode.
   on('turn.complete', async ($, e, next) => {
+    if (!e.agentId) fillChoices($).catch(() => undefined)
     const ran = await next(e)
     if (!e.agentId) (await ctx($)).busy = false
     await setLive($, e.agentId ?? 'main', null).catch(() => undefined)
@@ -2659,7 +2681,7 @@ ${outline(await read($, tree))}` }
     if (input.status === 'done' && node.status === 'review' && !reviewNote.length) notes.push('kept at "needs review": no verification was given, or the acceptance criterion has no passing iteration')
     if (node.lens !== 'goal' && !knownRole(await readRoles($), node.role)) { const g = roleOf(await readRoles($), node, new Map(after.nodes.map(n => [n.id, n]))).path; notes.push(`no role set${g ? `: shown as ${g} (guessed); confirm it with tree_upsert {id: "${node.id}", role}` : ': give it one with tree_upsert {id, role}'}`) }
     if (node.status === 'done' && (node.risk === 'one' || node.risk === 'two')) notes.push(`risk ${node.risk}: ${node.risk === 'two' ? 'two people' : 'one person'} must sign it off; tell the user and wait for their validation before publishing or merging`)
-    if (node.status === 'blocked' && !(node.choices?.length === 2)) notes.push('blocked with no choices: give the user exactly two complete options with tree_upsert {id, choices: [{label, detail, recommended}, {label, detail}]} so they can answer in one click')
+    if (needsChoices(node)) { ensureChoices($, id).catch(() => undefined); notes.push('waiting on the user with no choices: Ambiflex is asking the strongest model for two options; you can give better ones with tree_upsert {id, choices: [{label, detail, recommended}, {label, detail}]}') }
     if (input.status === 'blocked' && node.status !== 'blocked') notes.push('not blocked: blockedOn is required')
     if (input.status === 'moved' && node.status !== 'moved') notes.push('not moved: movedTo is required')
     // Read the write back from disk: what a later session (and the page) will see.
