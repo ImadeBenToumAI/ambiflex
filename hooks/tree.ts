@@ -901,3 +901,11 @@ export function slimForPage<T extends { nodes: Record<string, unknown>[]; review
   }
   return { ...cur, slim: { level: steps.length + 1, fullBytes } }
 }
+
+/** Why a TaskUpdate to completed is refused (its node has no verification yet), or undefined to let it through. */
+export function taskGateReason(t: Tree, subject: string | undefined): string | undefined {
+  const id = subject?.match(/#(n\d+)\b/)?.[1]
+  const n = id ? t.nodes.find(x => x.id === id) : undefined
+  if (!n || ['done', 'validated', 'merged', 'abandoned', 'moved'].includes(n.status) || n.evidence?.length) return undefined
+  return `Refused: task for ${n.id} cannot be completed yet, the node has no verification. Run its acceptance check (and the ambiflex-reviewer), record the evidence with tree_upsert (status done), then complete the task.`
+}

@@ -26,7 +26,7 @@ import {
   merge, autoTarget, autoBatch, proofPaths, slimForPage, errorSignature, adviceAsk, nextId, nodeRef, parseReport, prune, rankChildren, outline, parseTree, progress, renderSvg, compactByDefault, layoutRows, upsert,
   runCost,
   silentRuns,
-  addReview, decide, proofScore, blockers, altitudeBrief, handoffLine, inScope, applyPhases, activePhase, phaseProgress,
+  addReview, decide, proofScore, blockers, altitudeBrief, handoffLine, inScope, applyPhases, activePhase, phaseProgress, taskGateReason,
 } from './tree'
 
 const PLUGIN = 'ambiflex'
@@ -214,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.50.0'
-export const WHATS_NEW = 'Native Claude Code: auto mode now runs on the native /goal (with its evaluator), subagents work in native worktrees, the advisor is gone (deprecated, off 5 Jan 2027), Ambiflex no longer compacts on its own, and the method is a short core plus the ambiflex-method skill, loaded when you plan.'
+export const VERSION = '0.51.0'
+export const WHATS_NEW = 'No done without proof: a native task tied to a tree node (#nX in its subject) cannot be completed until the node carries its verification. The status line shows the release, the next node and how many nodes wait on you. A first eval suite ships for claude plugin eval.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
@@ -1533,6 +1533,13 @@ async function registerTools($: $) {
  * The task list of a loop (Claude Code's TaskCreate / TaskUpdate, or TodoWrite), kept per loop and shown on its node:
  * what the node's work is made of, and which step is under way.
  */
+async function taskGate($: $, e: { agentId?: string; taskId?: string | number; status?: string; subject?: string }): Promise<string | undefined> {
+  if (e.status !== 'completed') return undefined
+  const list = (await ctx($)).tasks?.[e.agentId ?? 'main'] ?? []
+  const subject = e.subject ?? list.find(x => x.id === String(e.taskId ?? ''))?.subject
+  return taskGateReason(await read($, tree), subject)
+}
+
 async function noteTasks($: $, e: { tool: string; agentId?: string; subject?: string; description?: string; taskId?: string | number; status?: string; todos?: { content?: string; subject?: string; status?: string }[] }, ran: unknown) {
   const c = await ctx($)
   const key = e.agentId ?? 'main'
@@ -2288,7 +2295,9 @@ async function refreshStatus($: $, weekLeft?: number) {
   const n = id ? t.nodes.find(x => x.id === id) : undefined
   const r = (await routingMode($)) !== 'off' ? (n ? route(n, await routingCap($)) : undefined) : undefined
   const auto = t.auto.on ? `auto ${t.auto.turns}/${t.auto.maxTurns}` : undefined
-  $.ui.status(statusLine({ auto, weekLeft, node: n ? `${n.id} ${n.title.slice(0, 24)}` : undefined, route: r }))
+  const ap = activePhase(t)
+  const waiting = t.nodes.filter(x => x.status === 'blocked' || x.status === 'done').length
+  $.ui.status(statusLine({ release: ap !== undefined ? `R${ap}` : undefined, auto, waiting, weekLeft, node: n ? `next ${n.id} ${n.title.slice(0, 24)}` : undefined, route: r }))
 }
 
 // Model routing: the cap is the top model setting, else the session's own model; nothing is routed above it.
@@ -2587,6 +2596,8 @@ ${outline(await read($, tree))}` }
 
   // Before the tree_* handlers, which answer without passing on, so every main-loop call is seen and counted.
   on('tool.call', async ($, e, next) => {
+    // No "done" without proof: a native task tied to a tree node (#nX in its subject) closes only once the node has it.
+    if (e.tool === 'TaskUpdate') { const refused = await taskGate($, e as never); if (refused) return { result: refused } }
     if (!(await ctx($)).pushing && e.tool !== 'ArtifactData') await noteActivity($, e.agentId, { phase: 'tool', label: toolLabel(e as never) }).catch(() => undefined)
     const ran = await next(e)
     if (!e.agentId) await noteToolCost($, e as never, ran).catch(() => undefined)

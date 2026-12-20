@@ -2,6 +2,12 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.51.0
+
+- No done without proof: a native task whose subject names a tree node (`#nX`) cannot be marked completed until the node has its verification.
+- The status line shows the active release, the next node and how many nodes wait on you.
+- A first eval suite (`evals/plans-with-tree`) for `claude plugin eval`.
+
 ## 0.50.0
 
 - Auto mode runs on Claude Code's native `/goal` (option `autoEngine`, default `goal`; `ambiflex` keeps the old loop).

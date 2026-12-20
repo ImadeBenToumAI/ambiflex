@@ -5,6 +5,7 @@ import { isoWeek, weekUrl } from '../hooks/ping'
 import { parseActions } from '../hooks/local'
 import { iterate, runCost, silentRuns, parseTree, proofScore, blockers, addReview, decide, altitudeBrief, arrival, assumedRate, compactByDefault, autoTarget, autoBatch, calibration, expectedEnd, parseReport, prune, rankChildren, spread, costEstimate, current, depths, emptyTree, eta, merge, minutes, nextOpen, nodeRef, outline, progress, renderSvg, upsert, globRe, inScope, handoffLine, scopesOverlap, proofPaths, errorSignature, adviceAsk, slimForPage,
   applyPhases, activePhase, phaseProgress, readyOpen, stageOf,
+  taskGateReason,
 } from '../hooks/tree'
 
 const T0 = '2026-10-18T00:00:00.000Z'
@@ -465,4 +466,11 @@ test('phases: progress per phase, the active one worked first, what was skipped 
   expect(phaseProgress(t)[1]!.missing).toEqual(['verify', 'operate'])
   add({ id: 'c', stage: 'operate' })
   expect(phaseProgress(t)[1]).toMatchObject({ loop: true })
+})
+
+test('a native task tied to a node closes only once the node has proof', () => {
+  const t = { nodes: [{ id: 'n3', status: 'exploring' }, { id: 'n4', status: 'exploring', evidence: [{ check: 'x', result: 'ok' }] }] } as never
+  expect(taskGateReason(t, 'Build parser #n3')).toMatch(/Refused/)
+  expect(taskGateReason(t, 'Build parser #n4')).toBeUndefined()
+  expect(taskGateReason(t, 'Unrelated')).toBeUndefined()
 })

@@ -47,3 +47,7 @@ test('routing: every request is counted by model and effort, across sessions', (
   expect(t[0]).toEqual({ model: 'sonnet', effort: 'medium', n: 3, input: 151, output: 31, cacheRead: 500, cacheWrite: 0 })
   expect(t.find(r => r.model === 'fable')?.n).toBe(1)
 })
+
+test('the status line shows the release and what waits on you', () => {
+  expect(statusLine({ release: 'R2', waiting: 3, node: 'next n4 Parser' })).toBe('R2 · 3 waiting for you · next n4 Parser')
+})

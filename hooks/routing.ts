@@ -82,8 +82,8 @@ export function parseKind(text: string | undefined): TreeNode['kind'] | undefine
 }
 
 /** The status line: what is left of the week, the node in hand, the model it runs on. */
-export function statusLine(p: { weekLeft?: number; node?: string; route?: Route; auto?: string }): string | undefined {
-  const parts = [p.auto, p.weekLeft !== undefined ? `${Math.round(p.weekLeft)}% week left` : undefined, p.node, p.route ? `${p.route.model} ${p.route.effort}` : undefined].filter(Boolean)
+export function statusLine(p: { weekLeft?: number; node?: string; route?: Route; auto?: string; release?: string; waiting?: number }): string | undefined {
+  const parts = [p.release, p.auto, p.waiting ? `${p.waiting} waiting for you` : undefined, p.weekLeft !== undefined ? `${Math.round(p.weekLeft)}% week left` : undefined, p.node, p.route ? `${p.route.model} ${p.route.effort}` : undefined].filter(Boolean)
   return parts.length ? parts.join(' · ') : undefined
 }
 
