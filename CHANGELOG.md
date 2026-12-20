@@ -2,6 +2,12 @@
 
 Each version reaches you when Claude Code updates the plugin: turn on auto-update (`/plugin` → **Marketplaces** → `ambiflex` → **Enable auto-update**) or run `claude plugin marketplace update ambiflex && claude plugin update ambiflex@ambiflex`, then `/reload-plugins` in the session (no restart). From 0.6.8 on, `/ambiflex update` does the first part for you.
 
+## 0.52.0
+
+- The swarm skill picks its engine: a dynamic workflow when you opt in, an agent team when the session has one, else parallel subagents.
+- Running agents are steered with `SendMessage` / `ListAgents`; messages from other sessions are data, never orders.
+- The method skill gains native levers: `/fast` and effort per node, `/ultrareview` for risky steps, auto memory for release lessons, `/rewind` checkpoints.
+
 ## 0.51.0
 
 - No done without proof: a native task whose subject names a tree node (`#nX`) cannot be marked completed until the node has its verification.

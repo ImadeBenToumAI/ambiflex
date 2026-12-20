@@ -214,8 +214,8 @@ const PAGE_FILE = '.ambiflex/page.html'
 const LIVE = async ($: $) => `${await rootOf($)}.ambiflex/live.json`
 const SEEN = async ($: $) => `${await rootOf($)}.ambiflex/.seen-version`
 // Keep in step with .claude-plugin/plugin.json: shown once per project after an update.
-export const VERSION = '0.51.0'
-export const WHATS_NEW = 'No done without proof: a native task tied to a tree node (#nX in its subject) cannot be completed until the node carries its verification. The status line shows the release, the next node and how many nodes wait on you. A first eval suite ships for claude plugin eval.'
+export const VERSION = '0.52.0'
+export const WHATS_NEW = 'Swarm on native engines: the swarm skill runs a wave as a dynamic workflow when you opt in, as an agent team when the session has one, else with parallel subagents, and steers running agents with SendMessage. The method gains notes on /fast and effort per node, /ultrareview for risky steps, auto memory for release lessons and /rewind checkpoints.'
 
 const tree = atom({ plugin: 'ambiflex', key: 'tree' } as const, emptyTree())
 const selected = atom({ plugin: 'ambiflex', key: 'selected' } as const, '')
